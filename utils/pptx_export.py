@@ -642,6 +642,103 @@ def _timeline_slide(prs, confs, months):
     return s
 
 
+_GANTT_STATE = {"late": ROSE, "slip": AMBER, "done": GREEN}
+_GANTT_KIND = {"wp": SKY, "task": BLUE, "deliverable": BLUE, "milestone": INK}
+
+
+def _gantt_slides(prs, rows: list[dict], project: str, per_page: int = 14):
+    """Project Gantt (rows from utils.gantt.deck_rows): bars for WPs/tasks,
+    diamonds for deliverables and milestones, colour by state, «n/m» = linked
+    tasks closed. Drawn on *Solo titolo* like the other data figures."""
+    from pptx.enum.shapes import MSO_SHAPE
+
+    dated = [d for r in rows for d in (r.get("start"), r.get("end")) if d]
+    if not dated:
+        return
+    d0, d1 = min(dated), max(dated)
+    d0 = datetime.date(d0.year, d0.month, 1)
+    span_m = (d1.year - d0.year) * 12 + d1.month - d0.month + 1
+    d1x = datetime.date(d0.year + (d0.month - 1 + span_m) // 12,
+                        (d0.month - 1 + span_m) % 12 + 1, 1)
+    total = (d1x - d0).days
+    today = datetime.date.today()
+    W, H = prs.slide_width, prs.slide_height
+    lw = Inches(3.4)
+    x0, x1 = Inches(0.5) + lw, W - Inches(0.5)
+    top = Inches(1.55)
+
+    def fx(d):
+        d = min(max(d, d0), d1x)
+        return x0 + (x1 - x0) * ((d - d0).days / total)
+
+    step = 1 if span_m <= 12 else (3 if span_m <= 36 else 6)
+    pages = [rows[i:i + per_page] for i in range(0, len(rows), per_page)]
+    for n_page, block in enumerate(pages):
+        s = _add(prs, "Solo titolo")
+        _set_ph(s, 0, "Project timeline" + (f" ({n_page + 1}/{len(pages)})"
+                                            if len(pages) > 1 else ""))
+        rh = min(Inches(0.36), int((H - top - Inches(1.1)) / max(len(block), 1)))
+        # month grid
+        for m in range(0, span_m + 1, step):
+            d = datetime.date(d0.year + (d0.month - 1 + m) // 12, (d0.month - 1 + m) % 12 + 1, 1)
+            x = fx(d)
+            _rect(s, x, top - Inches(0.05), Emu(9525), rh * len(block) + Inches(0.05), RULE)
+            if m < span_m:
+                _text(s, x + Inches(0.03), top - Inches(0.3), Inches(0.8), Inches(0.2),
+                      d.strftime("%b %y"), size=8, color=MUTED)
+        for i, r in enumerate(block):
+            y = top + i * rh
+            if i % 2:
+                _rect(s, Inches(0.5), y, W - Inches(1.0), rh, RULE)
+            label = ("   " * r.get("level", 0)) + f"{r.get('code')} {r.get('name')}"
+            _text(s, Inches(0.55), y + rh * 0.2, lw - Inches(0.15), rh * 0.6,
+                  label[:52] + ("…" if len(label) > 52 else ""), size=9,
+                  bold=r.get("kind") == "wp", color=INK, wrap=True)
+            colour = _GANTT_STATE.get(r.get("state"), _GANTT_KIND.get(r.get("kind"), BLUE))
+            st_, en = r.get("start"), r.get("end")
+            if r.get("kind") in ("deliverable", "milestone") and en:
+                xm = fx(en)
+                dia = s.shapes.add_shape(MSO_SHAPE.DIAMOND, Emu(int(xm - rh * 0.3)),
+                                         Emu(int(y + rh * 0.2)), Emu(int(rh * 0.6)),
+                                         Emu(int(rh * 0.6)))
+                dia.fill.solid()
+                dia.fill.fore_color.rgb = colour
+                dia.line.fill.background()
+                dia.shadow.inherit = False
+                _text(s, xm + rh * 0.4, y + rh * 0.24, Inches(1.2), rh * 0.55,
+                      en.strftime("%d/%m/%y"), size=8, color=MUTED)
+            elif st_ and en:
+                xa, xb = fx(st_), fx(en + datetime.timedelta(days=1))
+                bar = _rect(s, xa, y + rh * 0.2, max(xb - xa, Inches(0.05)), rh * 0.6, colour)
+                if r.get("n"):
+                    tf = bar.text_frame
+                    tf.margin_left = Inches(0.05)
+                    tf.margin_top = tf.margin_bottom = 0
+                    tf.paragraphs[0].alignment = PP_ALIGN.LEFT
+                    run = tf.paragraphs[0].add_run()
+                    run.text = f"{r['done']}/{r['n']}"
+                    run.font.size = Pt(8)
+                    run.font.name = FONT_B
+                    run.font.color.rgb = WHITE
+        if d0 <= today <= d1x:
+            xt = fx(today)
+            _rect(s, xt, top - Inches(0.1), Emu(19050), rh * len(block) + Inches(0.1), INK)
+            _text(s, xt - Inches(0.3), top + rh * len(block) + Inches(0.03), Inches(0.6),
+                  Inches(0.2), "today", size=8, color=INK, align=PP_ALIGN.CENTER)
+        lx, ly = Inches(0.55), H - Inches(0.75)
+        for name, col, slot in (("WP", SKY, 0.7), ("task", BLUE, 0.8),
+                                ("closed", GREEN, 0.95), ("deadline past the end", AMBER, 1.85),
+                                ("late", ROSE, 0.8)):
+            _rect(s, lx, ly + Inches(0.04), Inches(0.18), Inches(0.12), col)
+            _text(s, lx + Inches(0.24), ly, Inches(slot - 0.24), Inches(0.2), name,
+                  size=8, color=MUTED, wrap=True)
+            lx += Inches(slot)
+        _text(s, lx + Inches(0.1), ly, W - lx - Inches(0.6), Inches(0.2),
+              f"◆ deliverable / milestone · n/m = linked tasks closed · {project}",
+              size=8, color=MUTED, wrap=True)
+        _tidy(s)
+
+
 def _publication_timeline(prs, pack):
     """Published (left of today) vs drafts and targets (right) — the pipeline."""
     s = _add(prs, "Solo titolo")
@@ -874,6 +971,9 @@ def build_review_deck(review: dict) -> BytesIO:
                   ("overdue", t.get("overdue", 0), ROSE),
                   ("at risk", t.get("at_risk", 0), AMBER)],
                  footer=f"CUP {proj.get('cup') or '—'} · {proj.get('funding_agency') or ''}")
+
+    if review.get("gantt"):
+        _gantt_slides(prs, review["gantt"], acr or name)
 
     for d in review.get("deliverables", []):
         dt = d.get("totals", {})

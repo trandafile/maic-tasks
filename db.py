@@ -2962,7 +2962,30 @@ def get_project_review(project_id: int, period_label: str = "") -> dict:
             if t.get("status") == "Blocked" or (t.get("status") != "Completed" and is_stale(t, threshold))
         ]),
     }
+    out["gantt"] = _review_gantt(project_id)
     return out
+
+
+def _review_gantt(project_id: int) -> list[dict]:
+    """Rows of the project Gantt with the progress of the linked tasks, for
+    the review deck ([] without Gantt or before GANTT_MIGRATION_SQL)."""
+    try:
+        from utils import gantt_db as G
+        from utils.gantt import deck_rows
+        items = G.list_items(project_id)
+        if not items:
+            return []
+        linked = G.linked_tasks(project_id)
+    except Exception as exc:
+        print(f"[db._review_gantt] {exc}")
+        return []
+    return deck_rows(
+        [{"id": i["id"], "parent_id": i.get("parent_id"), "code": i["code"],
+          "name": i["name"], "kind": i["kind"], "start": i.get("start_date"),
+          "end": i.get("end_date"), "start_month": i.get("start_month"),
+          "end_month": i.get("end_month")} for i in items],
+        [{"gantt_id": t["gantt_item_id"], "status": t.get("status"),
+          "due": t.get("deadline")} for t in linked])
 
 
 # ── Contracts (PhD students and contractors) ──────────────────────────────────

@@ -39,9 +39,16 @@ deliverables, the Gantt and the effort planning: keep the two aligned
 | Role | Can |
 |---|---|
 | `admin` | everything: users, projects, contracts, people, Effort Planning, Project Gantt, Master Status Report, reassignment of any item, archive/delete |
-| `user` | sees all projects; edits the items they own or supervise; creates tasks; fills their own time sheets |
+| task manager (`users.is_task_manager`, any role) | sees every project; creates, edits, reassigns, archives and deletes any deliverable/task/subtask; imports from YAML/JSON; no admin pages; sign-off stays with the supervisor |
+| `user` | sees the projects they are involved in; edits and archives the items they own or supervise; creates tasks; fills their own time sheets |
 
-Only admins reassign owner/supervisor of tasks, subtasks and deliverables.
+Only admins and task managers reassign owner/supervisor of tasks, subtasks
+and deliverables (`utils/permissions.py`).
+
+**Archive first.** The row action in Projects archives a task (with its
+subtasks) or a subtask; admins and task managers may delete permanently from
+the same prompt. With «Show Archived» the action restores. Projects are
+archived from Admin → Projects and restored from the Archive tab.
 
 ## 4. Data model (main tables)
 
@@ -95,7 +102,9 @@ moved task keeps its old code in `code_history`. A database trigger fills
   tasks/deliverables linked to their item (`gantt_item_id`), existing work can
   be linked; the timeline shows the progress computed from the linked tasks
   (done/total, late, deadlines past the planned end). Logic in
-  `utils/gantt.py`, data in `utils/gantt_db.py`.
+  `utils/gantt.py`, data in `utils/gantt_db.py`. The project review deck
+  (Reports) opens with a «Project timeline» slide drawn from the same rows
+  (`gantt.deck_rows`, `pptx_export._gantt_slides`).
 - **Effort Planning** (admin, `views/effort.py`): proposals with status and
   success probability; hours per person and YEAR on each project/proposal;
   overview of committed (projects, granted proposals) and planned (open
@@ -113,7 +122,7 @@ moved task keeps its old code in `code_history`. A database trigger fills
 - Reads that can exceed 1000 rows are paginated (`db._all_rows`).
 - Never reassign silently: a missing owner/supervisor stays as it is.
 - Do not delete rows in normal use: archive (`is_archived`). Hard deletes are
-  admin actions with confirmation.
+  admin/task-manager actions with confirmation.
 
 ## 8. Performance notes
 
@@ -129,4 +138,5 @@ and the recommended order of work).
 | Task import | `maic-tasks-import/v1` (refs E.1.2) | `agest-import/v1` (refs `#id`), accepts the MAIC keys and values |
 | Gantt | `gantt_items`, `tasks.gantt_item_id` | `gantt_voce`, `task.gantt_voce_id` — same `gantt.py` logic |
 | Effort planning | `effort_plan` per year, `proposals` | `assegnazione` + `piano_ore_anno` per year; proposals are `iniziativa` with `tipo='proposta'` |
-| Intermediate role | — (admin / user) | `persona.gestore_task` |
+| Intermediate role | `users.is_task_manager` | `persona.gestore_task` |
+| Gantt in decks | review deck «Project timeline» | project deck «Gantt di progetto» |
