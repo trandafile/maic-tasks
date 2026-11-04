@@ -3285,16 +3285,17 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS is_task_manager BOOLEAN DEFAULT FALSE
 def set_task_archived(task_id: int, archived: bool) -> tuple[bool, str]:
     """Archive (or restore) a task together with its subtasks: an archived
     task's subtasks must not keep showing in My Week and on the Dashboard."""
+    # update_row drops `updated_at` if that migration is not applied yet
+    ok, err, _ = update_row("tasks", task_id, {"is_archived": archived,
+                                               "updated_at": now_iso()})
+    if not ok:
+        return False, err or "The task was not updated (not found?)."
     try:
-        res = supabase.table("tasks").update(
-            {"is_archived": archived, "updated_at": now_iso()}).eq("id", task_id).execute()
-        if not res.data:
-            return False, "The task was not updated (not found?)."
         supabase.table("subtasks").update({"is_archived": archived}).eq(
             "task_id", task_id).execute()
-        return True, ""
     except Exception as exc:
-        return False, str(exc)
+        return False, f"Task updated, subtasks not: {exc}"
+    return True, ""
 
 
 def set_subtask_archived(subtask_id: int, archived: bool) -> tuple[bool, str]:
