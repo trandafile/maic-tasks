@@ -51,3 +51,30 @@ so every level started at the same x and the tree read as a flat list.
 **Rule.** In python-pptx tables set margins on the cell (`cell.margin_left`
 etc.), never on `cell.text_frame`. Change only the margin you mean to: setting
 all four on the cell replaces PowerPoint's defaults and shifts the whole table.
+
+## 2026-11-04 — Review: silent reassignment, stale editor state, 1000-row cap
+
+**What went wrong.**
+- Owner/supervisor selectboxes fell back to index 0 when the current person
+  was missing (NULL or no longer approved): saving any other field moved the
+  item to the first user in the list and e-mailed them.
+- `markdown_editor` kept its `__mde_*` state after a dialog was closed without
+  saving; when the notes changed meanwhile (My Week), reopening showed the old
+  text and a save wrote it back over the new notes.
+- Clearing a widget's session key after the widget exists in the same run
+  raises `StreamlitWidgetAlreadyInstantiatedError` (My Week note).
+- PostgREST returns at most 1000 rows: engagement, trend and the Sheets backup
+  were silently truncated.
+- Renaming a user by insert-new/delete-old lost the contracts (ON DELETE
+  CASCADE) and orphaned the time sheets.
+
+**Rules.**
+- A selectbox for a person must offer the current value even when it is not
+  in the list (`_people_choice` in utils/modals.py). Never default to index 0.
+- Editor state is reset when the stored value differs from the one it was
+  filled with (`__mde_src_*`).
+- Clear widget state only in an `on_click` callback.
+- Any read that can grow past 1000 rows goes through `db._all_rows`.
+- A user's e-mail is renamed with an UPDATE of the key (FKs cascade).
+- Anything sent by e-mail on a schedule is claimed first with a conditional
+  update; only the run that gets the row back sends.

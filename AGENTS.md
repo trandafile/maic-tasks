@@ -50,7 +50,7 @@ Point to Streamlit exceptions or logic flaws -> then resolve them.
 
 Initial Reading: At the start of every task, you MUST read the project_specifications.md to understand the project specifications and the Database structure.
 
-Database Management (SQLite + Cloud Persistence): The app uses SQLite. However, since it will be deployed on Streamlit Community Cloud (ephemeral), you must implement a strategy to prevent data loss (e.g., using Turso, or automatically backing up the maic_lab.db file to Google Drive via API after write operations).
+Database Management: the app uses Supabase (PostgreSQL through PostgREST, client in core/supabase_client.py). Schema changes are SQL strings `*_MIGRATION_SQL` in db.py, listed in the Admin Panel schema check and run once in the Supabase SQL Editor. (The SQLite file maic_lab.db and core/db_setup.py are leftovers of the first prototype.) A Google Sheets backup exists (utils/sync_to_sheets.py).
 
 Archive Logic: Do not delete rows. Use the is_archived boolean flag to hide completed/cancelled tasks from active views.
 

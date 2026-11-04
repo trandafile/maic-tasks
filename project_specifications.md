@@ -1,174 +1,132 @@
-# Minimum Publishable Contribution (MPC)
-
-**MAIC-Lab — University of Calabria, DIMES**
-
-> **Scope.** Defines the next publishable result within a research line. One to two pages, updated every six months. Granular tasks belong in the lab tracking application, not in this document.
-
----
-
-## 1. Identification
-
-- **Researcher:** *Full name*
-- **Supervisor(s):** *Name(s)*
-- **PhD cycle / year:** *e.g. XL cycle, year 2*
-- **Research area (MAIC-Lab):** *e.g. RF monolithic integration*
-- **Funded project(s):** *e.g. SHIFT, ESACA, GDOPP*
-- **Document version:** *v1.0 — date*
-
----
-
-## 2. Provisional Paper Title
-
-> *One sentence describing the intended paper. May be revised across versions but cannot be left empty.*
-
-**Working title:** *e.g. A 1×3 coupled magneto-electric dipole array at 20 GHz on RO4350 substrate for SatCom user terminals.*
-
----
-
-## 3. Central Claim
-
-> *Three to five lines stating what the paper will demonstrate that is not demonstrated today. Phrased as a falsifiable statement, not as a topic, and including the figure of merit, the operating condition, and the comparative baseline. Bad example: "study of ME-dipole antennas for 20 GHz arrays." Good example: a quantitative, comparative, falsifiable assertion.*
-
-**Claim:**
-*[State the claim here in 3–5 lines.]*
-
----
-
-## 4. Minimum State of the Art
-
-> *Five to eight key references — not an exhaustive review. The works against which the claim is measured. Citations follow IEEE style. For each entry: one line on what it does and one line on how the MPC extends or surpasses it.*
-
-**[1]** *A. Author, B. Author, and C. Author, "Title of the paper," IEEE Trans. on XXX, vol. X, no. Y, pp. ZZ–WW, Month Year.*
-
-&nbsp;&nbsp;&nbsp;a. *What it does.*
-
-&nbsp;&nbsp;&nbsp;b. *How MPC extends or surpasses it.*
-
-**[2]** *Author(s), "Title," Journal/Conference, vol., no., pp., Year.*
-
-&nbsp;&nbsp;&nbsp;a. *What it does.*
-
-&nbsp;&nbsp;&nbsp;b. *How MPC extends or surpasses it.*
-
-**[3]** *Author(s), "Title," Journal/Conference, vol., no., pp., Year.*
-
-&nbsp;&nbsp;&nbsp;a. *What it does.*
-
-&nbsp;&nbsp;&nbsp;b. *How MPC extends or surpasses it.*
-
-**[4]** *Author(s), "Title," Journal/Conference, vol., no., pp., Year.*
-
-&nbsp;&nbsp;&nbsp;a. *What it does.*
-
-&nbsp;&nbsp;&nbsp;b. *How MPC extends or surpasses it.*
-
-**[5]** *Author(s), "Title," Journal/Conference, vol., no., pp., Year.*
-
-&nbsp;&nbsp;&nbsp;a. *What it does.*
-
-&nbsp;&nbsp;&nbsp;b. *How MPC extends or surpasses it.*
-
-**[6]** *Author(s), "Title," Journal/Conference, vol., no., pp., Year.*
-
-&nbsp;&nbsp;&nbsp;a. *What it does.*
-
-&nbsp;&nbsp;&nbsp;b. *How MPC extends or surpasses it.*
-
----
-
-## 5. Target Venue
-
-> *Choosing the venue at the outset orients length, experimental angle, and expected novelty bar. Without a venue, writing proceeds without direction.*
-
-- **Primary venue:** *e.g. IEEE Transactions on Antennas and Propagation*
-- **Fallback venue:** *e.g. IEEE Antennas and Wireless Propagation Letters*
-- **Expected paper length / format:** *e.g. full paper, ~8 pages, double column*
-- **Editorial cycle / submission window:** *e.g. rolling, target submission month 10*
-
----
-
-## 6. Required Evidence
-
-> *The simulation, fabrication, or measurement outputs that — if obtained — support the claim. Typically 3–5 items. The bridge between the claim and the work plan.*
-
-- *e.g. Full-wave simulation of the single element with parametric sweep of the coupling gap.*
-- *e.g. Fabricated prototype measured in the anechoic chamber: S-parameters, gain, scan loss over ±30°.*
-- *e.g. Quantitative comparison with at least two literature baselines using the same figures of merit.*
-- *[Add item]*
-- *[Add item]*
-
----
-
-## 7. Risks and Dependencies
-
-> *What could make the MPC fail (foundry access, measurement system availability, component supply, IP from partners). For each risk, a sketched Plan B.*
-
-**[R1]** *Risk or dependency description (e.g. Europractice MPW slot delay).*
-
-&nbsp;&nbsp;&nbsp;a. Likelihood / impact: *Medium / High.*
-
-&nbsp;&nbsp;&nbsp;b. Mitigation (Plan B): *Fall back to in-house PCB prototype on RO4350.*
-
-**[R2]** *Risk or dependency description.*
-
-&nbsp;&nbsp;&nbsp;a. Likelihood / impact: *...*
-
-&nbsp;&nbsp;&nbsp;b. Mitigation (Plan B): *...*
-
-**[R3]** *Risk or dependency description.*
-
-&nbsp;&nbsp;&nbsp;a. Likelihood / impact: *...*
-
-&nbsp;&nbsp;&nbsp;b. Mitigation (Plan B): *...*
-
----
-
-## 8. Timeline — Milestones, not Tasks
-
-> *Three to five milestones with target months. Milestones are deliverables ("prototype measured"), not activities ("run simulations"). Granular tasks live in the lab tracking application.*
-
-**[M1]** *Full-wave design of the single element completed and verified.*
-
-&nbsp;&nbsp;&nbsp;a. Target month: *Month 3.*
-
-&nbsp;&nbsp;&nbsp;b. Status: *Planned.*
-
-**[M2]** *Prototype fabricated and characterised in anechoic chamber.*
-
-&nbsp;&nbsp;&nbsp;a. Target month: *Month 7.*
-
-&nbsp;&nbsp;&nbsp;b. Status: *Planned.*
-
-**[M3]** *Manuscript drafted, internal review completed.*
-
-&nbsp;&nbsp;&nbsp;a. Target month: *Month 9.*
-
-&nbsp;&nbsp;&nbsp;b. Status: *Planned.*
-
-**[M4]** *Submission to target venue.*
-
-&nbsp;&nbsp;&nbsp;a. Target month: *Month 10.*
-
-&nbsp;&nbsp;&nbsp;b. Status: *Planned.*
-
----
-
-## 9. Position in the Thesis Trajectory
-
-> *One short paragraph. Identifies whether the MPC is the first, second, or third paper of the thesis, and the chapter it connects to. Keeps the three-year trajectory visible at every semester review.*
-
-*[Describe how this MPC fits into the overall thesis plan, which prior MPC it builds on, and which subsequent MPC it enables.]*
-
----
-
-## 10. Review History
-
-> *Updated at each semester review. Tracks version, date, and substantive changes (new claim formulation, new venue, dropped milestone).*
-
-- **v1.0** — *date* — initial version.
-- **v1.1** — *date* — *[summarise change]*.
-- **v1.2** — *date* — *[summarise change]*.
-
----
-
-*MAIC-Lab — Minimum Publishable Contribution template — internal use*
+# MAIC LAB Task Manager — Project specifications
+
+> Source of truth for what the app does and how its data is organised.
+> Read it before changing code (AGENTS.md). The Minimum Publishable
+> Contribution template that used to sit in this file lives in
+> `MPC_Template.md` (used by *My Paper Drafts*).
+
+## 1. Purpose
+
+Internal tool of MAIC LAB (DIMES, University of Calabria) to plan and follow
+the lab's research work: projects → deliverables → tasks → subtasks, papers
+and conferences, contractors' monthly time sheets, multi-year effort planning
+of the staff, reports (PDF/PPTX/Markdown) and e-mail notifications.
+
+The ANTECNICA management app (repo `agest`) follows the same model for tasks,
+deliverables, the Gantt and the effort planning: keep the two aligned
+(see §9).
+
+## 2. Stack
+
+- **UI**: Streamlit (`app.py` routes to `views/*`, sidebar buttons).
+- **Data**: Supabase (PostgreSQL via PostgREST, `supabase-py`), client in
+  `core/supabase_client.py`; queries mostly in `db.py`, feature modules in
+  `utils/*_db.py`. RLS is disabled on the app tables: authorisation is done in
+  Python from `st.session_state["user_role"]`.
+- **Auth**: Google sign-in (`core/auth.py`), native `st.login` when `[auth]` is
+  configured, legacy manual OAuth otherwise. Only users present and approved
+  in `users` get in. Mock login only with `MOCK_LOGIN=1` (local development).
+- **Schema changes**: SQL strings `*_MIGRATION_SQL` in `db.py`, run once in
+  the Supabase SQL Editor. *Admin Panel → Settings* probes every expected
+  column and shows only the SQL that is missing (`_SCHEMA_CHECKS` in
+  `views/admin.py`). `core/supabase_schema.sql` is the original base schema.
+- **Cron**: GitHub Actions (`.github/workflows/`) — keep-alive and the weekly
+  briefing / overdue alerts (`scripts/send_reminders.py`).
+- **Tests**: `pytest` on the pure modules (`tests/`).
+
+## 3. Roles
+
+| Role | Can |
+|---|---|
+| `admin` | everything: users, projects, contracts, people, Effort Planning, Project Gantt, Master Status Report, reassignment of any item, archive/delete |
+| `user` | sees all projects; edits the items they own or supervise; creates tasks; fills their own time sheets |
+
+Only admins reassign owner/supervisor of tasks, subtasks and deliverables.
+
+## 4. Data model (main tables)
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `users` | `email` (PK), `name`, `role`, `is_approved`, `is_phd_student`, `scopus_id`, `fiscal_code`, `is_staff`, `annual_capacity_hours` | e-mail is the key: rename it with an UPDATE (FKs are ON UPDATE CASCADE) |
+| `projects` | `id`, `name`, `acronym`, `identifier`, `funding_agency`, `start_date`, `end_date`, `code_letter`, `cup`, `is_archived` | one letter per active project |
+| `deliverables` | `project_id`, `name`, `type`, `status`, `deadline`, `owner_email`, `supervisor_email`, `code_no`, `completion_*`, `gantt_item_id`, `is_archived` | closed only by the supervisor's sign-off |
+| `tasks` | `project_id`, `deliverable_id` (NULL = E.0), `name`, `status`, `priority`, `deadline`, `owner_email`, `supervisor_email`, `notes`, `estimate_hours`, `code_no`, `sequence_id`, `code_history`, `gantt_item_id`, `updated_at`, `is_archived` | |
+| `subtasks` | `task_id`, `name`, `status`, `deadline`, `owner_email`, `supervisor_email`, `notes`, `code_no`, `sequence_id`, `is_archived` | two levels only |
+| `comments` | `task_id` / `subtask_id` / `deliverable_id`, `author_email`, `body`, `is_system_event` | |
+| `status_history` | `item_type`, `item_id`, `project_id`, `old_status`, `new_status`, `changed_by_email`, `changed_at` | trend, engagement, meeting deck |
+| `conferences`, `deliverable_drafts` | | paper workflow |
+| `contracts` | `user_email`, `contract_type` (`phd`/`contract`), `project_id`, `start_date`, `end_date`, `annual_hours`, `daily_hours`, `hourly_cost`, `is_active` | contractors fill time sheets |
+| `project_activities` | `project_id`, `name`, `counts_to_project`, `default_share_pct` | rows of the time sheet |
+| `timesheets` | `user_email`, `project_id`, `year`, `month`, `grid` (`{activity_id: {day: hours}}`), `status` | |
+| `gantt_items` | `project_id`, `parent_id`, `code`, `name`, `kind` (`wp`/`task`/`deliverable`/`milestone`), `start_date`, `end_date`, `start_month`, `end_month`, `lead` | unique `(project_id, code)` |
+| `proposals` | `name`, `acronym`, `programme`, `role`, `status`, `success_probability`, `expected_start`, `duration_months`, `budget_eur`, `project_id` | |
+| `effort_plan` | `user_email`, `project_id` XOR `proposal_id`, `year`, `hours` | one row per person/item/year |
+| `settings` | thresholds, deliverable types/tags, SMTP, `hours_per_pm` | single row `id = 1` |
+| `login_events` | `email`, `at` | engagement report |
+
+Statuses: `Not started`, `Working on`, `Blocked`, `Completed`, `Cancelled`.
+Priorities: `none`, `low`, `medium`, `high`, `urgent`.
+
+## 5. Readable codes
+
+`E` project letter · `E.1` deliverable · `E.1.2` task (`E.0.n` without
+deliverable) · `E.1.2.1` subtask. Numbers are identity, never recomputed; a
+moved task keeps its old code in `code_history`. A database trigger fills
+`code_no` when an insert omits it; `utils/codes.resync_project` rewrites
+`sequence_id`. Rules in `utils/codes.py`.
+
+## 6. Main flows
+
+- **Projects** (`views/projects.py`): tree project → deliverable → task →
+  subtask, dialogs in `utils/modals.py`, review queue for supervisors,
+  YAML/JSON import (`utils/task_import.py`, schema `maic-tasks-import/v1`).
+- **Deliverable sign-off**: the owner declares it finished, the supervisor
+  countersigns; refused while any task/subtask is open; the closed work is
+  archived at sign-off.
+- **My Week**: one-line status/note updates of the user's own items.
+- **Time sheets**: contractors fill a monthly grid per project (autofill from
+  the contract), exported to the MIUR Excel template.
+- **Notifications**: assignment e-mails, weekly briefing (once per ISO week,
+  claimed before sending), overdue alert the day after a deadline.
+- **Reports**: PDF/PPTX packs, Master Status Report, engagement and trend.
+- **Project Gantt** (admin, `views/gantt.py`): import a Gantt (Excel, CSV,
+  rows pasted from Excel, MS Project XML); project months M1..Mn become dates
+  from the project start; Gantt tasks/deliverables become numbered
+  tasks/deliverables linked to their item (`gantt_item_id`), existing work can
+  be linked; the timeline shows the progress computed from the linked tasks
+  (done/total, late, deadlines past the planned end). Logic in
+  `utils/gantt.py`, data in `utils/gantt_db.py`.
+- **Effort Planning** (admin, `views/effort.py`): proposals with status and
+  success probability; hours per person and YEAR on each project/proposal;
+  overview of committed (projects, granted proposals) and planned (open
+  proposals, raw or weighted) load against each person's capacity, in hours
+  and person-months; a granted proposal hands its plan to the project;
+  planned vs hours reported in the time sheets. Logic in `utils/effort.py`,
+  data in `utils/effort_db.py`.
+
+## 7. Rules that must hold (see docs/lessons_learned.md)
+
+- `markdown_editor(...)` only inside `st.form`, saved with
+  `form_submit_button`.
+- Updates send only the changed fields; check `res.data` (zero rows updated
+  is not an exception in PostgREST).
+- Reads that can exceed 1000 rows are paginated (`db._all_rows`).
+- Never reassign silently: a missing owner/supervisor stays as it is.
+- Do not delete rows in normal use: archive (`is_archived`). Hard deletes are
+  admin actions with confirmation.
+
+## 8. Performance notes
+
+The app is slow mainly because nothing is cached and every interaction
+reruns all queries (see `docs/review_2026-11.md` for the measured hotspots
+and the recommended order of work).
+
+## 9. Alignment with the ANTECNICA app (`agest`)
+
+| Concept | MAIC LAB | ANTECNICA |
+|---|---|---|
+| Hierarchy | project → deliverable → task → subtask | iniziativa → deliverable → task → subtask |
+| Task import | `maic-tasks-import/v1` (refs E.1.2) | `agest-import/v1` (refs `#id`), accepts the MAIC keys and values |
+| Gantt | `gantt_items`, `tasks.gantt_item_id` | `gantt_voce`, `task.gantt_voce_id` — same `gantt.py` logic |
+| Effort planning | `effort_plan` per year, `proposals` | `assegnazione` + `piano_ore_anno` per year; proposals are `iniziativa` with `tipo='proposta'` |
+| Intermediate role | — (admin / user) | `persona.gestore_task` |
