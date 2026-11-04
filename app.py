@@ -214,6 +214,8 @@ from views.conference_papers import show_conference_papers
 from views.timesheets import show_timesheets
 from views.contracts import show_contracts
 from views.people import show_people
+from views.gantt import show_gantt
+from views.effort import show_effort
 
 def _run_scheduler_once():
     """Run deadline check once per session (avoid repeated calls on rerender)."""
@@ -256,7 +258,8 @@ def main():
         # Admin-only pages
         admin_pages = []
         if st.session_state.get('user_role') == 'admin':
-            admin_pages = ["People", "Contracts", "Admin Panel", "Master Status Report"]
+            admin_pages = ["People", "Contracts", "Effort Planning", "Project Gantt",
+                           "Admin Panel", "Master Status Report"]
 
         current = st.session_state.get('current_page', 'Dashboard')
 
@@ -329,6 +332,10 @@ def main():
         show_admin()
     elif page == "Master Status Report":
         show_master_status_report()
+    elif page == "Project Gantt":
+        show_gantt()
+    elif page == "Effort Planning":
+        show_effort()
 
 if __name__ == "__main__":
     main()

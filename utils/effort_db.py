@@ -1,0 +1,121 @@
+"""utils/effort_db.py — data access for proposals and effort planning
+(EFFORT_MIGRATION_SQL). Pure logic in utils/effort.py."""
+
+from __future__ import annotations
+
+from core.supabase_client import supabase
+
+_PROPOSAL_FIELDS = {
+    "name", "acronym", "programme", "role", "status", "success_probability",
+    "submission_date", "expected_start", "duration_months", "budget_eur", "notes",
+    "project_id", "is_archived",
+}
+
+
+def available() -> bool:
+    try:
+        supabase.table("effort_plan").select("id").limit(1).execute()
+        supabase.table("users").select("is_staff, annual_capacity_hours").limit(1).execute()
+        return True
+    except Exception:
+        return False
+
+
+def _all(table: str, select: str = "*", **eq) -> list[dict]:
+    """Every row (PostgREST returns at most 1000 per request: page through)."""
+    out, start = [], 0
+    while True:
+        q = supabase.table(table).select(select)
+        for k, v in eq.items():
+            q = q.eq(k, v)
+        chunk = q.order("id").range(start, start + 999).execute().data or []
+        out += chunk
+        if len(chunk) < 1000:
+            return out
+        start += 1000
+
+
+def get_plan() -> list[dict]:
+    return _all("effort_plan")
+
+
+def get_proposals(include_archived: bool = False) -> list[dict]:
+    rows = _all("proposals")
+    return rows if include_archived else [r for r in rows if not r.get("is_archived")]
+
+
+def save_proposal(payload: dict, proposal_id: int | None = None) -> tuple[bool, str, dict | None]:
+    data = {k: v for k, v in payload.items() if k in _PROPOSAL_FIELDS}
+    try:
+        if proposal_id:
+            res = supabase.table("proposals").update(data).eq("id", proposal_id).execute()
+        else:
+            res = supabase.table("proposals").insert(data).execute()
+    except Exception as exc:
+        return False, str(exc), None
+    if not res.data:
+        return False, "No row was written.", None
+    return True, "Saved.", res.data[0]
+
+
+def save_item_plan(key: str, item_id: int, rows: list[dict]) -> tuple[bool, str]:
+    """Replace the whole plan of ONE project (key='project_id') or proposal
+    (key='proposal_id') with ``rows``."""
+    if key not in ("project_id", "proposal_id"):
+        raise ValueError(key)
+    try:
+        supabase.table("effort_plan").delete().eq(key, item_id).execute()
+        if rows:
+            res = supabase.table("effort_plan").insert(rows).execute()
+            if len(res.data or []) != len(rows):
+                return False, "Only part of the plan was written: save again."
+    except Exception as exc:
+        return False, str(exc)
+    return True, f"{len(rows)} allocation(s) saved."
+
+
+def move_proposal_plan_to_project(proposal_id: int, project_id: int) -> tuple[bool, str]:
+    """When a proposal is granted: its allocations become the project's
+    (rows already planned on the project for the same person/year are summed)."""
+    rows = [r for r in get_plan() if r.get("proposal_id") == proposal_id]
+    have = {(r["user_email"], r["year"]): r for r in get_plan() if r.get("project_id") == project_id}
+    try:
+        for r in rows:
+            k = (r["user_email"], r["year"])
+            if k in have:
+                tot = float(have[k]["hours"] or 0) + float(r["hours"] or 0)
+                supabase.table("effort_plan").update({"hours": tot}).eq("id", have[k]["id"]).execute()
+                supabase.table("effort_plan").delete().eq("id", r["id"]).execute()
+            else:
+                supabase.table("effort_plan").update(
+                    {"project_id": project_id, "proposal_id": None}).eq("id", r["id"]).execute()
+        supabase.table("proposals").update(
+            {"project_id": project_id, "status": "Granted"}).eq("id", proposal_id).execute()
+    except Exception as exc:
+        return False, str(exc)
+    return True, f"{len(rows)} allocation(s) moved to the project."
+
+
+def update_people(changes: list[tuple[str, dict]]) -> int:
+    """[(email, {is_staff, annual_capacity_hours})] → rows updated."""
+    n = 0
+    for email, data in changes:
+        res = supabase.table("users").update(data).eq("email", email).execute()
+        n += len(res.data or [])
+    return n
+
+
+def get_timesheets_for_projects(project_ids: list[int]) -> tuple[list[dict], list[dict]]:
+    """(timesheets, activities) of the given projects, for planned-vs-reported."""
+    if not project_ids:
+        return [], []
+    try:
+        ts, acts = [], []
+        for pid in project_ids:
+            ts += _all("timesheets", "id, user_email, project_id, year, month, grid",
+                       project_id=pid)
+            acts += _all("project_activities", "id, project_id, counts_to_project",
+                         project_id=pid)
+        return ts, acts
+    except Exception:
+        return [], []

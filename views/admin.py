@@ -18,7 +18,7 @@ from db import (
     STATUS_HISTORY_MIGRATION_SQL, CONFERENCES_MIGRATION_SQL, CONTRACTS_MIGRATION_SQL,
     ENGAGEMENT_MIGRATION_SQL, LOGIN_EVENTS_MIGRATION_SQL,
     DELIVERABLE_SIGNOFF_MIGRATION_SQL, COMMENT_LEVELS_MIGRATION_SQL,
-    NUMBERING_MIGRATION_SQL,
+    NUMBERING_MIGRATION_SQL, GANTT_MIGRATION_SQL, EFFORT_MIGRATION_SQL,
 )
 from utils.md_editor import markdown_editor
 from utils import codes as K
@@ -1054,6 +1054,13 @@ _SCHEMA_CHECKS = [
     ("Contracts & time sheets", CONTRACTS_MIGRATION_SQL,
      [("contracts", "annual_hours"), ("project_activities", "default_share_pct"),
       ("timesheets", "grid"), ("projects", "cup"), ("users", "fiscal_code")]),
+    ("Project Gantt", GANTT_MIGRATION_SQL,
+     [("gantt_items", "end_month"), ("tasks", "gantt_item_id"),
+      ("deliverables", "gantt_item_id")]),
+    ("Effort planning & proposals", EFFORT_MIGRATION_SQL,
+     [("proposals", "success_probability"), ("effort_plan", "hours"),
+      ("users", "is_staff"), ("users", "annual_capacity_hours"),
+      ("settings", "hours_per_pm")]),
 ]
 
 

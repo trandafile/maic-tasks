@@ -10,3 +10,4 @@ calendarintegration-*.json
 
 # Generated exports
 detailed_report_*.md
+.pytest_cache/

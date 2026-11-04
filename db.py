@@ -3107,3 +3107,91 @@ def get_pending_timesheets(user_email: str, today: _dt_date | None = None) -> li
 def _month_last_day(year: int, month: int) -> _dt_date:
     import calendar as _cal
     return _dt_date(year, month, _cal.monthrange(year, month)[1])
+
+
+# ── Gantt and effort planning (2026-11) ──────────────────────────────────────
+
+GANTT_MIGRATION_SQL = """\
+-- Run once in Supabase SQL Editor -> project timeline (Gantt) linked to tasks.
+-- gantt_items: the plan (WP, task, deliverable, milestone) in dates and/or
+-- project months M1..Mn. tasks/deliverables.gantt_item_id: the work that
+-- executes an item; the Gantt shows the progress computed from it.
+CREATE TABLE IF NOT EXISTS gantt_items (
+    id SERIAL PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    parent_id INTEGER REFERENCES gantt_items(id) ON DELETE SET NULL,
+    code TEXT NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'task'
+         CHECK (kind IN ('wp', 'task', 'deliverable', 'milestone')),
+    start_date DATE,
+    end_date DATE,
+    start_month INTEGER CHECK (start_month IS NULL OR start_month >= 1),
+    end_month INTEGER CHECK (end_month IS NULL OR end_month >= 1),
+    lead TEXT,
+    sort_order INTEGER DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (project_id, code)
+);
+CREATE INDEX IF NOT EXISTS idx_gantt_items_project ON gantt_items (project_id);
+ALTER TABLE gantt_items DISABLE ROW LEVEL SECURITY;
+
+ALTER TABLE tasks
+    ADD COLUMN IF NOT EXISTS gantt_item_id INTEGER REFERENCES gantt_items(id) ON DELETE SET NULL;
+ALTER TABLE deliverables
+    ADD COLUMN IF NOT EXISTS gantt_item_id INTEGER REFERENCES gantt_items(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_tasks_gantt_item ON tasks (gantt_item_id);
+CREATE INDEX IF NOT EXISTS idx_deliverables_gantt_item ON deliverables (gantt_item_id);
+"""
+
+EFFORT_MIGRATION_SQL = """\
+-- Run once in Supabase SQL Editor -> multi-year effort planning of the staff
+-- on running projects AND on proposals (same model as the ANTECNICA app:
+-- allocation person x project/proposal, hours per YEAR).
+CREATE TABLE IF NOT EXISTS proposals (
+    id SERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    acronym TEXT,
+    programme TEXT,                       -- call / funding agency
+    role TEXT,                            -- coordinator | partner | ...
+    status TEXT NOT NULL DEFAULT 'In preparation'
+           CHECK (status IN ('In preparation', 'Submitted', 'Granted',
+                             'Rejected', 'Withdrawn')),
+    success_probability INTEGER DEFAULT 30
+           CHECK (success_probability BETWEEN 0 AND 100),
+    submission_date DATE,
+    expected_start DATE,
+    duration_months INTEGER CHECK (duration_months IS NULL OR duration_months > 0),
+    budget_eur NUMERIC,
+    notes TEXT,
+    project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,  -- once granted
+    is_archived BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE proposals DISABLE ROW LEVEL SECURITY;
+
+-- One row per (person, project | proposal, year).
+CREATE TABLE IF NOT EXISTS effort_plan (
+    id SERIAL PRIMARY KEY,
+    user_email TEXT NOT NULL REFERENCES users(email) ON UPDATE CASCADE ON DELETE CASCADE,
+    project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+    proposal_id INTEGER REFERENCES proposals(id) ON DELETE CASCADE,
+    year INTEGER NOT NULL CHECK (year BETWEEN 2000 AND 2100),
+    hours NUMERIC NOT NULL DEFAULT 0 CHECK (hours >= 0),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_by_email TEXT,
+    CHECK ((project_id IS NULL) <> (proposal_id IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_effort_plan
+    ON effort_plan (user_email, COALESCE(project_id, 0), COALESCE(proposal_id, 0), year);
+CREATE INDEX IF NOT EXISTS idx_effort_plan_user ON effort_plan (user_email, year);
+ALTER TABLE effort_plan DISABLE ROW LEVEL SECURITY;
+
+-- Who is planned (staff) and how many hours a year they can give to projects.
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS is_staff BOOLEAN DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS annual_capacity_hours INTEGER;
+-- Hours in one person-month (EU standard 1720 h/year / 12).
+ALTER TABLE settings
+    ADD COLUMN IF NOT EXISTS hours_per_pm NUMERIC DEFAULT 143.33;
+"""
