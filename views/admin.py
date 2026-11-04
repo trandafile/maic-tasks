@@ -20,6 +20,7 @@ from db import (
     ENGAGEMENT_MIGRATION_SQL, LOGIN_EVENTS_MIGRATION_SQL,
     DELIVERABLE_SIGNOFF_MIGRATION_SQL, COMMENT_LEVELS_MIGRATION_SQL,
     NUMBERING_MIGRATION_SQL, GANTT_MIGRATION_SQL, EFFORT_MIGRATION_SQL,
+    TASK_MANAGER_MIGRATION_SQL,
 )
 from utils.md_editor import markdown_editor
 from utils import codes as K
@@ -208,7 +209,8 @@ def _tab_users():
             c1, c2, c3, c4, c5, c6, c7, c8 = st.columns([2, 2.5, 1.2, 1.2, 1.3, 1.3, 1.2, 1.2])
             c1.write(name)
             c2.write(email)
-            c3.write(role.capitalize())
+            c3.write(role.capitalize() + (" · task mgr" if u.get("is_task_manager")
+                                           and role != "admin" else ""))
             c4.write(f"{status_icon} {status_label}")
 
             with c5:
@@ -257,6 +259,17 @@ def _tab_users():
                             "Avatar Color",
                             value=u.get("avatar_color") or "#888888",
                             key=f"e_color_{safe_key}",
+                        )
+                        # intermediate level: shown once the column exists
+                        e_task_mgr = st.checkbox(
+                            "Task manager (manages every task, no admin pages)",
+                            value=bool(u.get("is_task_manager")),
+                            key=f"e_tm_{safe_key}",
+                            disabled="is_task_manager" not in u,
+                            help="Run the «Task manager level» migration (Settings) "
+                                 "to enable." if "is_task_manager" not in u else
+                                 "Creates, edits, reassigns, archives and deletes any "
+                                 "deliverable, task and subtask and can import them.",
                         )
 
                     st.markdown("**Publications & PhD tracking**")
@@ -307,6 +320,8 @@ def _tab_users():
                                     current_email = _normalize_email(email)
 
                                     extra_fields = {
+                                        **({"is_task_manager": bool(e_task_mgr)}
+                                           if "is_task_manager" in u else {}),
                                         "scopus_id": (e_scopus_id or "").strip() or None,
                                         "is_phd_student": bool(e_is_phd),
                                         "phd_start_date": e_phd_start.isoformat() if e_phd_start else None,
@@ -528,7 +543,7 @@ def _tab_projects():
             del_key    = f"_del_proj_{pid}"
 
             with st.container(border=True):
-                ci, ca, cd = st.columns([6, 1.2, 1.2])
+                ci, ca, car, cd = st.columns([5.2, 1.2, 1.3, 1.2])
                 with ci:
                     label = f"**{acronym}** — {pname}" if acronym else f"**{pname}**"
                     st.markdown(label)
@@ -565,6 +580,20 @@ def _tab_projects():
                             st.session_state[edit_key] = True
                         st.session_state.pop(del_key, None)
                         st.rerun()
+
+                with car:
+                    # Archive (reversible, Archive tab → restore) before Delete:
+                    # nothing used to set projects.is_archived, so the archived
+                    # projects section could never be reached.
+                    if st.button("🗄️ Archive", key=f"arch_proj_{pid}", use_container_width=True,
+                                 help="Hide the project and its work from the active views; "
+                                      "restore it from the Archive tab. Frees its letter."):
+                        res = supabase.table("projects").update({"is_archived": True}).eq(
+                            "id", pid).execute()
+                        if res.data:
+                            st.rerun()
+                        else:
+                            st.error("The project was not archived.")
 
                 with cd:
                     if st.button("✕ Delete", key=f"del_proj_{pid}", use_container_width=True):
@@ -1092,6 +1121,8 @@ _SCHEMA_CHECKS = [
     ("Project Gantt", GANTT_MIGRATION_SQL,
      [("gantt_items", "end_month"), ("tasks", "gantt_item_id"),
       ("deliverables", "gantt_item_id")]),
+    ("Task manager level", TASK_MANAGER_MIGRATION_SQL,
+     [("users", "is_task_manager")]),
     ("Effort planning & proposals", EFFORT_MIGRATION_SQL,
      [("proposals", "success_probability"), ("effort_plan", "hours"),
       ("users", "is_staff"), ("users", "annual_capacity_hours"),

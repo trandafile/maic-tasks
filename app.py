@@ -246,7 +246,8 @@ def main():
     # Costruzione della Sidebar
     with st.sidebar:
         st.markdown(f"**User:** {st.session_state.get('user_name', '')}")
-        st.markdown(f"**Role:** {str(st.session_state.get('user_role', '')).capitalize()}")
+        from utils.permissions import role_label
+        st.markdown(f"**Role:** {role_label()}")
         st.markdown("---")
 
         # Main workspace pages

@@ -414,8 +414,9 @@ def import_tasks_modal(project: dict, users: list[dict]):
     import into THIS project. Guide, schema and LLM prompt at the bottom."""
     from utils import task_import as TI
 
-    if st.session_state.get("user_role") != "admin":
-        st.error("Only admins can import.")
+    from utils.permissions import is_task_manager
+    if not is_task_manager():
+        st.error("Only admins and task managers can import.")
         return
     pid = project["id"]
     me = st.session_state.get("user_email")
@@ -701,25 +702,47 @@ def _row_actions(n: int = 3):
     return st.columns(n, gap="small")
 
 
-def _confirm_delete(kind: str, item: dict, key_prefix: str) -> None:
-    """Inline confirmation under the row. Deletion is permanent (and for a
-    task it takes the subtasks with it), so it is one click to ask, one to do."""
+def _confirm_delete(kind: str, item: dict, key_prefix: str, can_delete: bool = False) -> None:
+    """Inline choice under the row: ARCHIVE (default, reversible: the item
+    leaves the active views and can be restored from «Show Archived») or —
+    for admins and task managers — DELETE permanently (a task takes its
+    subtasks with it). One click to ask, one to do."""
+    from db import set_subtask_archived, set_task_archived
+
     i_id = item["id"]
     confirm_key = f"_confirm_del_{kind[0]}_{i_id}"
     if not st.session_state.get(confirm_key):
         return
+    archived = bool(item.get("is_archived"))
     what = "task and its subtasks" if kind == "task" else "subtask"
-    st.warning(f"Permanently delete the {what} **{item.get('name')}**? This cannot be undone.")
-    c1, c2, _ = st.columns([1.4, 1.2, 7])
+    if archived:
+        st.info(f"**{item.get('name')}** is archived. Restore the {what}"
+                + (", or delete it permanently (cannot be undone)?" if can_delete else "?"))
+    else:
+        st.warning(f"Archive the {what} **{item.get('name')}**? It leaves the active views "
+                   "and stays in the archive, where it can be restored."
+                   + (" Or delete it permanently (cannot be undone)." if can_delete else ""))
+    c1, c2, c3, _ = st.columns([1.5, 1.9, 1.1, 5])
     with c1:
-        if st.button("Yes, delete", key=f"{key_prefix}_delyes_{kind}_{i_id}", type="primary"):
+        label = "♻️ Restore" if archived else "🗄️ Archive"
+        if st.button(label, key=f"{key_prefix}_arch_{kind}_{i_id}", type="primary"):
+            fn = set_task_archived if kind == "task" else set_subtask_archived
+            ok, err = fn(i_id, not archived)
+            st.session_state.pop(confirm_key, None)
+            if not ok:
+                st.session_state["_proj_flash"] = f"Not saved: {err}"
+            st.rerun()
+    with c2:
+        if can_delete and st.button("🗑️ Delete permanently",
+                                    key=f"{key_prefix}_delyes_{kind}_{i_id}"):
             if kind == "task":
                 delete_task_cascade(i_id)
             else:
+                supabase.table("comments").delete().eq("subtask_id", i_id).execute()
                 supabase.table("subtasks").delete().eq("id", i_id).execute()
             st.session_state.pop(confirm_key, None)
             st.rerun()
-    with c2:
+    with c3:
         if st.button("Cancel", key=f"{key_prefix}_delno_{kind}_{i_id}"):
             st.session_state.pop(confirm_key, None)
             st.rerun()
@@ -749,11 +772,14 @@ def _render_task_row(t, subtasks, users, user_map, user_email, is_admin, key_pre
                              help="Add a subtask"):
                     add_subtask_modal(t_id, users)
             with a_del:
-                if is_admin and st.button("🗑️", key=f"{key_prefix}_delx_{t_id}",
-                                          type="tertiary", help="Delete permanently"):
+                arch = bool(t.get("is_archived"))
+                if st.button("♻️" if arch else "🗄️", key=f"{key_prefix}_delx_{t_id}",
+                             type="tertiary",
+                             help=("Restore" + (" or delete" if is_admin else "")) if arch
+                             else ("Archive" + (" or delete" if is_admin else ""))):
                     st.session_state[f"_confirm_del_t_{t_id}"] = True
                     st.rerun()
-    _confirm_delete("task", t, key_prefix)
+    _confirm_delete("task", t, key_prefix, can_delete=is_admin)
 
     t_subs = [s for s in subtasks if s.get("task_id") == t_id]
     if not show_done:
@@ -775,11 +801,14 @@ def _render_task_row(t, subtasks, users, user_map, user_email, is_admin, key_pre
                                  help="Details and edit"):
                         subtask_details_modal(s, s_can_edit)
                 with a_del:
-                    if is_admin and st.button("🗑️", key=f"{key_prefix}_sdelx_{s_id}",
-                                              type="tertiary", help="Delete permanently"):
+                    s_arch = bool(s.get("is_archived"))
+                    if st.button("♻️" if s_arch else "🗄️", key=f"{key_prefix}_sdelx_{s_id}",
+                                 type="tertiary",
+                                 help=("Restore" if s_arch else "Archive")
+                                 + (" or delete" if is_admin else "")):
                         st.session_state[f"_confirm_del_s_{s_id}"] = True
                         st.rerun()
-        _confirm_delete("subtask", s, key_prefix)
+        _confirm_delete("subtask", s, key_prefix, can_delete=is_admin)
 
 
 # ─── Review queue ("To review") ─────────────────────────────────────────────────
@@ -1064,17 +1093,24 @@ div[class*="st-key-projtgl_"] button p {
 
 def show_projects():
     st.title("Projects")
+    _flash = st.session_state.pop("_proj_flash", None)
+    if _flash:
+        st.error(_flash)
     st.caption(
         "The full work breakdown: project → deliverable → task → subtask. "
         "Create and organise here; the **Dashboard** tells you what is urgent."
     )
 
     user_email = st.session_state.get('user_email')
-    is_admin   = st.session_state.get('user_role') == 'admin'
+    # Task managers (intermediate level) work on projects, deliverables and
+    # tasks like an admin; project creation and letters stay admin-only.
+    from utils.permissions import is_admin as _real_admin, is_task_manager
+    real_admin = _real_admin()
+    is_admin   = is_task_manager()
 
     col_tools, c_scope, c_actions = st.columns([1.4, 2.2, 2.2])
     with col_tools:
-        if is_admin:
+        if real_admin:
             if st.button("➕ New Project", type="primary", use_container_width=True):
                 add_project_modal()
     with c_scope:
@@ -1103,7 +1139,8 @@ def show_projects():
 
     # ── Tree / To review ─────────────────────────────────────────────────────
     from db import get_review_queue
-    queue = get_review_queue(user_email, is_admin)
+    # the review queue holds sign-offs: supervisor (or real admin) business
+    queue = get_review_queue(user_email, real_admin)
     n_review = len(queue["deliverables"]) + len(queue["items"])
     v_col, d_col = st.columns([3, 5], vertical_alignment="center")
     with v_col:
@@ -1126,7 +1163,7 @@ def show_projects():
     )
 
     if view == "review":
-        _render_review(queue, user_email, is_admin, users)
+        _render_review(queue, user_email, real_admin, users)
         return
 
     only_mine = is_admin and not show_all
@@ -1236,7 +1273,8 @@ def show_projects():
             )
 
         if is_admin:
-            st.caption("Admins can filter by owner and supervisor. Everyone can filter by deadline.")
+            st.caption("Admins and task managers can filter by owner and supervisor. "
+                       "Everyone can filter by deadline.")
         else:
             st.caption("You can filter the view by deadline.")
 
@@ -1266,7 +1304,7 @@ def show_projects():
 
     st.markdown(_PROJECT_HEAD_CSS, unsafe_allow_html=True)
     st.markdown(PROJECT_BOX_CSS, unsafe_allow_html=True)
-    _render_letters_prompt(projects, is_admin)
+    _render_letters_prompt(projects, real_admin)
     with st.container(key="treehead"):
         hc, _ = st.columns(ROW_COLS)
         with hc:

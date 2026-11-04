@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.permissions import is_task_manager as _is_task_manager
 import datetime
 import json
 import html as _html
@@ -523,7 +524,7 @@ def task_details_modal(task, can_edit, deliverables=None):
         curr_deadline = _parse_date(task.get("deadline"))
 
         # Admins can reassign; non-admin owners/supervisors keep current assignment
-        _is_admin_modal = st.session_state.get("user_role") == "admin"
+        _is_admin_modal = _is_task_manager()   # admins and task managers reassign
 
         # ── Edit form ─────────────────────────────────────────────────────────
         # The form is essential: the markdown editor syncs its content into a
@@ -701,12 +702,15 @@ def task_details_modal(task, can_edit, deliverables=None):
 
         c_a1, c_a2, c_a3 = st.columns([2, 2, 2])
         with c_a3:
-            if st.button("🗑️ Archive Task", use_container_width=True):
-                try:
-                    supabase.table("tasks").update({"is_archived": True}).eq("id", task["id"]).execute()
+            if st.button("🗄️ Archive Task", use_container_width=True,
+                         help="Task and subtasks leave the active views; restore them "
+                              "from Projects → Show Archived."):
+                from db import set_task_archived
+                ok, err = set_task_archived(task["id"], True)
+                if ok:
                     st.rerun()
-                except Exception as e:
-                    st.error(f"Error: {e}")
+                else:
+                    st.error(f"Error: {err}")
     else:
         # ── Read-only view ────────────────────────────────────────────────────
         st.html(f"<div style='font-size:1.15rem;font-weight:700;margin-bottom:4px'>{curr_name}</div>")
@@ -761,7 +765,7 @@ def subtask_details_modal(subtask, can_edit):
         curr_deadline = _parse_date(subtask.get("deadline"))
 
         # Admins can reassign; non-admin owners/supervisors keep current assignment
-        _is_admin_modal = st.session_state.get("user_role") == "admin"
+        _is_admin_modal = _is_task_manager()   # admins and task managers reassign
 
         # ── Edit form ─────────────────────────────────────────────────────────
         # Same rationale as task_details_modal: the form submit is what
@@ -904,12 +908,13 @@ def subtask_details_modal(subtask, can_edit):
 
         c_a1, c_a2, c_a3 = st.columns([2, 2, 2])
         with c_a3:
-            if st.button("🗑️ Archive Subtask", key="arch_st", use_container_width=True):
-                try:
-                    supabase.table("subtasks").update({"is_archived": True}).eq("id", subtask["id"]).execute()
+            if st.button("🗄️ Archive Subtask", key="arch_st", use_container_width=True):
+                from db import set_subtask_archived
+                ok, err = set_subtask_archived(subtask["id"], True)
+                if ok:
                     st.rerun()
-                except Exception as e:
-                    st.error(f"Error: {e}")
+                else:
+                    st.error(f"Error: {err}")
     else:
         # ── Read-only view ────────────────────────────────────────────────────
         st.html(f"<div style='font-size:1.15rem;font-weight:700;margin-bottom:4px'>{curr_name}</div>")
@@ -1294,14 +1299,14 @@ def deliverable_details_modal(deliverable: dict, can_edit: bool = False, breadcr
 
         people = {f"{u.get('name', u['email'])} ({u['email']})": u["email"]
                   for u in (users_rows or [])}
-        if st.session_state.get("user_role") == "admin":
+        if _is_task_manager():
             owner_labels, default_owner_idx, owner_opts = _people_choice(people, d_owner)
             e_owner_label = st.selectbox("Owner", owner_labels, index=default_owner_idx)
             sup_labels, default_sup_idx, sup_opts = _people_choice(
                 people, d_sup, none_label="None")
             e_sup_label = st.selectbox("Supervisor", sup_labels, index=default_sup_idx)
         else:
-            # Only admins reassign (as for tasks): an owner could otherwise
+            # Only admins/task managers reassign (as for tasks): an owner could otherwise
             # make themselves supervisor and sign off their own deliverable.
             owner_opts, sup_opts = {"_": d_owner}, {"_": d_sup}
             e_owner_label = e_sup_label = "_"

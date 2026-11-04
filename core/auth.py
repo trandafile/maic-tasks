@@ -243,6 +243,8 @@ def process_login(email: str, name: str):
                 st.session_state.user_email = email
                 st.session_state.user_name = name or user.get("name")
                 st.session_state.user_role = user.get("role")
+                # intermediate level (utils/permissions.py); absent column → False
+                st.session_state.is_task_manager = bool(user.get("is_task_manager"))
                 st.session_state.waiting_approval = False
                 # Attendance signal for the engagement report. Guarded because
                 # process_login can run more than once before `logged_in`
@@ -291,7 +293,7 @@ def show_waiting_approval():
 
 def logout():
     """Effettua il logout pulendo lo stato (e la sessione nativa, se attiva)."""
-    keys_to_clear = ['logged_in', 'user_email', 'user_name', 'user_role', 'waiting_approval', 'user_given_name', 'unauthorized', '_login_recorded']
+    keys_to_clear = ['logged_in', 'user_email', 'user_name', 'user_role', 'is_task_manager', 'waiting_approval', 'user_given_name', 'unauthorized', '_login_recorded']
     for key in keys_to_clear:
         if key in st.session_state:
             del st.session_state[key]

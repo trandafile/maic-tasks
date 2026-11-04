@@ -273,7 +273,8 @@ def show_deliverables():
                "open tasks.")
     st.markdown(_GROUP_CSS, unsafe_allow_html=True)
 
-    is_admin = st.session_state.get("user_role") == "admin"
+    from utils.permissions import is_task_manager
+    is_admin = is_task_manager()   # admins and task managers edit every deliverable
     email = st.session_state.get("user_email")
 
     with st.container(key="dvhead"):
