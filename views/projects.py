@@ -1257,12 +1257,15 @@ def show_projects():
         )
 
         with c_export:
-            pdf_buf = generate_projects_pdf(
-                filtered_projects,
-                filtered_deliverables,
-                filtered_tasks,
-                filtered_subtasks,
-                users,
+            from utils.cache import cached_file
+            # built once per data epoch and filter, not on every rerun
+            pdf_buf = cached_file(
+                "projects_pdf",
+                ([p["id"] for p in filtered_projects], [d["id"] for d in filtered_deliverables],
+                 [t["id"] for t in filtered_tasks], [x["id"] for x in filtered_subtasks],
+                 _dt.date.today()),
+                lambda: generate_projects_pdf(filtered_projects, filtered_deliverables,
+                                              filtered_tasks, filtered_subtasks, users),
             )
             st.download_button(
                 "📄 Export PDF",

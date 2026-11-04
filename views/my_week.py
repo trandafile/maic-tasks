@@ -319,7 +319,10 @@ def _render_my_status_deck(email: str) -> None:
         st.caption(" · ".join(bits))
 
     try:
-        buf = build_my_status_deck(pack)
+        from utils.cache import cached_file
+        buf = cached_file("my_status_deck",
+                          (email, since, supervised, bool(pack.get("publications"))),
+                          lambda: build_my_status_deck(pack))
         surname = (pack.get("user", {}).get("name") or email).split()[-1]
         st.download_button(
             "⬇️ Download my status deck (.pptx)", data=buf,

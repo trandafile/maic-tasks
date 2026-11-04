@@ -124,11 +124,24 @@ moved task keeps its old code in `code_history`. A database trigger fills
 - Do not delete rows in normal use: archive (`is_archived`). Hard deletes are
   admin/task-manager actions with confirmation.
 
-## 8. Performance notes
+## 8. Cache and performance
 
-The app is slow mainly because nothing is cached and every interaction
-reruns all queries (see `docs/review_2026-11.md` for the measured hotspots
-and the recommended order of work).
+- **Reads** go through the client in `core/supabase_client.py`, which inside
+  Streamlit wraps supabase-py: every SELECT is cached (`st.cache_data`, key =
+  data epoch + table + exact query chain, TTL 120 s); every insert / update /
+  upsert / delete / rpc made through it starts a new epoch, so after a change
+  all pages read fresh data (FK cascades and triggers included). The TTL only
+  bounds writes made outside the app (cron, SQL Editor); «🔄 Refresh data» in
+  the sidebar forces a re-read. Outside Streamlit (cron) the raw client is used.
+- **Generated files** (projects PDF, my-status / meeting / review decks) are
+  built once per data epoch and inputs (`utils/cache.cached_file`), not on
+  every rerun.
+- Rule: never create another Supabase client for app reads/writes (it would
+  bypass the invalidation); never wrap DB reads in your own `st.cache_data`.
+- Measured locally on the same navigation path (Projects, Dashboard, My Week,
+  Deliverables, Reports, back and forth): 165 → 69 database requests; pages
+  already visited cost none until something changes. Other hotspots are in
+  `docs/review_2026-11.md`.
 
 ## 9. Alignment with the ANTECNICA app (`agest`)
 

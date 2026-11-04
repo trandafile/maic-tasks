@@ -53,4 +53,117 @@ def get_supabase_client() -> Client:
     return create_client(url, key)
 
 
-supabase = get_supabase_client()
+# ── Read cache ────────────────────────────────────────────────────────────────
+# Every click reran every query of the page in sequence (Dashboard ~16-18
+# round trips to Supabase, Projects ~12, admin Reports 40+). Inside the
+# Streamlit app the client below is wrapped: SELECTs are served from
+# `st.cache_data`, keyed by (epoch, table, the exact query chain); ANY write
+# made through it (insert/update/upsert/delete/rpc) moves the epoch on, so
+# after a change every page reads fresh data — tables touched by FK cascades
+# and triggers included. The TTL only bounds writes made OUTSIDE the app
+# (the GitHub Actions cron, the SQL Editor): at most CACHE_TTL seconds, or
+# «🔄 Refresh data» in the sidebar. Outside Streamlit (cron scripts) the raw
+# client is used.
+
+import time
+from types import SimpleNamespace
+
+CACHE_TTL = 120
+_EPOCH = [time.time_ns()]          # new at every start / module reload
+_WRITES = {"insert", "update", "upsert", "delete"}
+
+
+def invalidate_cache() -> None:
+    """Make every cached read stale (called after each write)."""
+    _EPOCH[0] += 1
+
+
+def cache_epoch() -> int:
+    """Current data epoch: changes at every write made through the app."""
+    return _EPOCH[0]
+
+
+def _cached_select():
+    import streamlit as st
+
+    @st.cache_data(ttl=CACHE_TTL, max_entries=5000, show_spinner=False)
+    def run(epoch: int, key: str, _builder) -> tuple:
+        res = _builder.execute()
+        return getattr(res, "data", None), getattr(res, "count", None)
+
+    return run
+
+
+class _Chain:
+    """Wraps a postgrest request builder and records the call chain, so a
+    SELECT can be identified (cache key) and a write can clear the cache."""
+
+    def __init__(self, real, table: str, calls: tuple, client: "_CachingClient"):
+        self._real, self._table, self._calls, self._client = real, table, calls, client
+
+    def __getattr__(self, name):
+        attr = getattr(self._real, name)
+        if not callable(attr):          # e.g. `.not_` (a property)
+            return _Chain(attr, self._table, self._calls + ((name,),), self._client)
+
+        def call(*args, **kwargs):
+            out = attr(*args, **kwargs)
+            rec = (name, repr(args), repr(sorted(kwargs.items())))
+            return _Chain(out, self._table, self._calls + (rec,), self._client)
+        return call
+
+    def execute(self):
+        verbs = {c[0] for c in self._calls}
+        if verbs & _WRITES or "select" not in verbs:
+            try:
+                return self._real.execute()
+            finally:
+                invalidate_cache()
+        key = repr((self._table, self._calls))
+        data, count = self._client._run(_EPOCH[0], key, self._real)
+        return SimpleNamespace(data=data, count=count)
+
+
+class _CachingClient:
+    def __init__(self, real):
+        self._realclient = real
+        self._run = _cached_select()
+
+    def table(self, name: str):
+        return _Chain(self._realclient.table(name), name, (), self)
+
+    from_ = table
+
+    def rpc(self, *args, **kwargs):
+        # an RPC may write: run it uncached and invalidate afterwards
+        class _Rpc:
+            def __init__(self, real):
+                self._real = real
+
+            def __getattr__(self, n):
+                attr = getattr(self._real, n)
+                if not callable(attr):
+                    return _Rpc(attr)
+                return lambda *a, **k: _Rpc(attr(*a, **k))
+
+            def execute(self):
+                try:
+                    return self._real.execute()
+                finally:
+                    invalidate_cache()
+        return _Rpc(self._realclient.rpc(*args, **kwargs))
+
+    def __getattr__(self, name):       # auth, storage, … unchanged
+        return getattr(self._realclient, name)
+
+
+def _in_streamlit() -> bool:
+    try:
+        from streamlit import runtime
+        return runtime.exists()
+    except Exception:
+        return False
+
+
+_raw = get_supabase_client()
+supabase = _CachingClient(_raw) if _in_streamlit() else _raw

@@ -78,3 +78,14 @@ all four on the cell replaces PowerPoint's defaults and shifts the whole table.
 - A user's e-mail is renamed with an UPDATE of the key (FKs cascade).
 - Anything sent by e-mail on a schedule is claimed first with a conditional
   update; only the run that gets the row back sends.
+
+## 2026-11-04 — Read cache with invalidation at every write
+
+**Context.** Nothing was cached: each click reran every query in sequence.
+
+**Rule.** All reads and writes go through `core.supabase_client.supabase`:
+inside Streamlit it caches SELECTs and starts a new data epoch at every
+write, so a page never shows stale data after a change made in the app. Do
+not create other clients for app data and do not put your own
+`st.cache_data` around DB reads (it would not be invalidated). For a costly
+file built from DB data use `utils.cache.cached_file`.

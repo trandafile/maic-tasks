@@ -294,6 +294,8 @@ def main():
                 _nav_button(p)
 
         st.markdown("---")
+        from utils.cache import refresh_button
+        refresh_button()
         if st.button("Logout", use_container_width=True):
             logout()
 

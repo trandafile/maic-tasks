@@ -1746,7 +1746,11 @@ def _render_slides_tab():
                 "engagement_period": (f"{eng_from.strftime('%d/%m/%Y')} — "
                                       f"{until.strftime('%d/%m/%Y')}") if engagement else None}
         try:
-            buf = build_meeting_deck(pack)
+            from utils.cache import cached_file
+            buf = cached_file("meeting_deck",
+                              (since, until, horizon, conf_h,
+                               pack.get("engagement_period")),
+                              lambda: build_meeting_deck(pack))
             st.download_button(
                 "⬇️ Download the lab meeting deck (.pptx)", data=buf,
                 file_name=f"MAIC_lab_meeting_{until.strftime('%Y%m%d')}.pptx",
@@ -1786,7 +1790,9 @@ def _render_slides_tab():
             st.warning("Il progetto non ha il CUP (Contracts → Project metadata): "
                        "comparirà vuoto in copertina.")
         try:
-            buf = build_review_deck(review)
+            from utils.cache import cached_file
+            buf = cached_file("review_deck", (proj["id"], period, today),
+                              lambda: build_review_deck(review))
             acr = (proj.get("acronym") or proj.get("identifier") or "progetto").replace(" ", "")
             st.download_button(
                 "⬇️ Download the review deck (.pptx)", data=buf,
