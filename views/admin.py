@@ -6,6 +6,7 @@ Tabs: Users | Projects | Archive | Settings & Notifications
 
 import streamlit as st
 import datetime
+import hashlib
 import json
 import pandas as pd
 from core.supabase_client import supabase
@@ -90,6 +91,41 @@ def _reassign_user_references(old_email: str, new_email: str) -> None:
     supabase.table("comments").update({"author_email": new_email}).eq("author_email", old_email).execute()
 
 
+def _change_user_email(old_email: str, new_email: str, fields: dict) -> None:
+    """Rename a user's e-mail keeping everything attached to it.
+
+    The old way (insert the new user, move the references, delete the old
+    one) lost the person's contracts — contracts.user_email is ON DELETE
+    CASCADE — and orphaned their time sheets (no FK). Renaming the key lets
+    ON UPDATE CASCADE carry tasks, deliverables, comments, contracts and the
+    effort plan; time sheets are moved explicitly.
+    """
+    renamed = False
+    try:
+        res = supabase.table("users").update({"email": new_email, **fields}).eq(
+            "email", old_email).execute()
+        renamed = bool(res.data)
+    except Exception:
+        renamed = False
+    if not renamed:
+        # FKs without ON UPDATE CASCADE (USER_EMAIL_FK migration not run):
+        # old path, but move contracts and the effort plan BEFORE the delete.
+        supabase.table("users").insert({"email": new_email, **fields}).execute()
+        _reassign_user_references(old_email, new_email)
+        for table in ("contracts", "effort_plan"):
+            try:
+                supabase.table(table).update({"user_email": new_email}).eq(
+                    "user_email", old_email).execute()
+            except Exception:
+                pass
+        supabase.table("users").delete().eq("email", old_email).execute()
+    try:
+        supabase.table("timesheets").update({"user_email": new_email}).eq(
+            "user_email", old_email).execute()
+    except Exception:
+        pass
+
+
 def _clear_user_references(email: str) -> None:
     """Nullify all FK references to a user before deletion when DB FK is strict."""
     supabase.table("deliverables").update({"owner_email": None}).eq("owner_email", email).execute()
@@ -163,7 +199,9 @@ def _tab_users():
             status_label = "Active" if approved else "Inactive"
             status_icon  = "🟢" if approved else "🔴"
             # Use email-safe session state keys
-            safe_key     = email.replace("@", "_at_").replace(".", "_")
+            # hash, not character replacement: «a.b@x» and «a_b@x» gave the same
+            # key and the duplicate widget key broke the whole Users tab
+            safe_key     = hashlib.md5(email.encode()).hexdigest()[:12]
             edit_key     = f"_edit_user_{safe_key}"
             del_key      = f"_del_user_{safe_key}"
 
@@ -287,17 +325,13 @@ def _tab_users():
                                         if exists:
                                             st.error(f"Email {target_email} is already registered.")
                                         else:
-                                            supabase.table("users").insert({
-                                                "email": target_email,
+                                            _change_user_email(email, target_email, {
                                                 "name": e_name,
                                                 "role": e_role,
                                                 "is_approved": approved,
                                                 "avatar_color": e_color,
                                                 **extra_fields,
-                                            }).execute()
-
-                                            _reassign_user_references(current_email, target_email)
-                                            supabase.table("users").delete().eq("email", current_email).execute()
+                                            })
                                     else:
                                         supabase.table("users").update({
                                             "name": e_name,
@@ -354,6 +388,7 @@ def _tab_users():
 
         submitted = st.form_submit_button("Add User", type="primary")
         if submitted:
+            new_email = _normalize_email(new_email)   # login matches lower-case e-mails
             if not new_name or not new_email:
                 st.error("Name and email are required.")
             else:
@@ -1172,7 +1207,10 @@ def _tab_deliverable_tags():
         new_styles = []
         seen = set()
         for row in edited_df.to_dict("records"):
-            tag_name = str(row.get("Tag", "")).strip()
+            raw_tag = row.get("Tag")
+            # an emptied cell is None/NaN: str() made it a tag called "None"
+            tag_name = "" if raw_tag is None or (isinstance(raw_tag, float)
+                                                 and raw_tag != raw_tag) else str(raw_tag).strip()
             if not tag_name:
                 continue
             key = tag_name.lower()

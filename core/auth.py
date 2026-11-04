@@ -152,7 +152,12 @@ def login_button():
 
     if not client_id:
         st.warning("⚠️ In attesa delle credenziali Google OAuth (GOOGLE_CLIENT_ID in secrets.toml).")
-        # Fallback to mock form for development continuity until secrets are filled
+        # Mock login ONLY when explicitly enabled (MOCK_LOGIN=1 in env/secrets):
+        # it used to appear whenever GOOGLE_CLIENT_ID was missing, so incomplete
+        # secrets in production let anyone sign in as any approved user.
+        if str(get_secret("MOCK_LOGIN", "") or "").strip().lower() not in ("1", "true", "yes"):
+            st.error("Sign-in is not configured. For local development set MOCK_LOGIN=1.")
+            return
         mock_email = st.text_input("Mock Login (Dev)", placeholder="luigi.boccia@unical.it")
         if st.button("Simula Login (MOCK)", type="primary"):
             process_login(mock_email, "Dev User")

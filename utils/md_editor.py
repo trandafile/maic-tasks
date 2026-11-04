@@ -246,6 +246,15 @@ def markdown_editor(
     # Reserve a session_state slot so the value survives reruns.
     sk = f"__mde_{key}"
     ta_key = f"{key}_ta"
+    # The editor state outlives the dialog that opened it (only a successful
+    # save cleared it). If the stored content has changed since — e.g. a note
+    # appended from My Week — the old text would come back and, saved with a
+    # status change, overwrite the new notes. Start again from the new value.
+    src_key = f"__mde_src_{key}"
+    if src_key in st.session_state and st.session_state[src_key] != value:
+        st.session_state.pop(ta_key, None)
+        st.session_state.pop(sk, None)
+    st.session_state[src_key] = value
     # If the user has already typed in the editor (ta_key exists in session_state),
     # keep that value as the EasyMDE initialValue.  This prevents the iframe from
     # reinitialising with the stale DB value on each Streamlit rerun and overwriting

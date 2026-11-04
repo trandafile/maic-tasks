@@ -130,28 +130,40 @@ def _row(item: dict, kind: str, ctx: dict, idx: int):
                 placeholder="Where are you with this? (one line — appended to the notes, dated)",
             )
         with c_save:
-            clicked = st.button("💾", key=f"{key}_save", use_container_width=True,
-                                help="Save status and note")
+            # A callback, not `if st.button(...)`: clearing the note's session
+            # key after its text_input exists raised
+            # StreamlitWidgetAlreadyInstantiatedError — the save happened, the
+            # page showed an exception and a second click appended the note again.
+            st.button("💾", key=f"{key}_save", use_container_width=True,
+                      help="Save status and note", on_click=_save_row,
+                      args=(table, item, status, proj.get("id"), key, ctx["email"]))
+        msg = st.session_state.pop(f"{key}_msg", None)
+        if msg:
+            (st.warning if msg[0] == "warn" else st.error)(msg[1])
 
-        if clicked:
-            if new_status == status and not (note or "").strip():
-                st.warning("Nothing to save: change the status or write a line.")
-            else:
-                ok, err = quick_update(
-                    table, item["id"],
-                    status=new_status if new_status != status else None,
-                    note_append=note,
-                    current_notes=item.get("notes") or "",
-                    project_id=proj.get("id"),
-                    old_status=status,
-                    user_email=ctx["email"],
-                )
-                if ok:
-                    st.session_state[f"{key}_note"] = ""
-                    st.toast(f"Updated: {item.get('name','')[:40]}")
-                    st.rerun()
-                else:
-                    st.error(f"Error: {err}")
+
+def _save_row(table: str, item: dict, status: str, project_id, key: str,
+              email: str | None) -> None:
+    new_status = st.session_state.get(f"{key}_st", status)
+    note = st.session_state.get(f"{key}_note", "") or ""
+    if new_status == status and not note.strip():
+        st.session_state[f"{key}_msg"] = ("warn", "Nothing to save: change the status "
+                                                  "or write a line.")
+        return
+    ok, err = quick_update(
+        table, item["id"],
+        status=new_status if new_status != status else None,
+        note_append=note,
+        current_notes=item.get("notes") or "",
+        project_id=project_id,
+        old_status=status,
+        user_email=email,
+    )
+    if ok:
+        st.session_state[f"{key}_note"] = ""
+        st.toast(f"Updated: {item.get('name', '')[:40]}")
+    else:
+        st.session_state[f"{key}_msg"] = ("error", f"Error: {err}")
 
 
 def show_my_week():

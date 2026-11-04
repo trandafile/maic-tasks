@@ -264,6 +264,38 @@ def _user_opts(all_users: list[dict]) -> dict[str, str]:
     return {f"{u['name']} ({u['email']})": u["email"] for u in all_users}
 
 
+_UNASSIGNED = "— unassigned —"
+
+
+def _people_choice(opts: dict[str, str], email: str | None,
+                   none_label: str | None = None) -> tuple[list[str], int, dict]:
+    """Options for an owner/supervisor selectbox that never moves the work
+    silently: when the current person is missing (None, or no longer an
+    approved user) an option keeping them is added and pre-selected — the old
+    code fell back to index 0, so saving any other field reassigned the item
+    to the alphabetically first user (and e-mailed them).
+
+    Returns (labels, index, mapping label -> email|None)."""
+    mapping: dict = dict(opts)
+    labels = list(opts.keys())
+    if none_label is not None:
+        labels = [none_label] + labels
+        mapping[none_label] = None
+    cur = _find_display(opts, email)
+    if cur is None:
+        if email:
+            keep = f"{email} (not an approved user)"
+            labels = [keep] + labels
+            mapping[keep] = email
+            return labels, 0, mapping
+        if none_label is not None:
+            return labels, 0, mapping
+        labels = [_UNASSIGNED] + labels
+        mapping[_UNASSIGNED] = None
+        return labels, 0, mapping
+    return labels, labels.index(cur), mapping
+
+
 def _find_display(opts: dict[str, str], email: str | None) -> str | None:
     """Return the display label for the given email, or None if not found."""
     if not email:
@@ -482,13 +514,11 @@ def task_details_modal(task, can_edit, deliverables=None):
         curr_deliv_id = task.get("deliverable_id")
         curr_deliv_name = next((k for k, v in deliv_opts.items() if v == curr_deliv_id), "None (Generic)")
 
-        owner_keys = list(user_opts.keys())
+        owner_keys, owner_idx, owner_map = _people_choice(user_opts, task.get("owner_email"))
         curr_owner_disp = _find_display(user_opts, task.get("owner_email"))
-        owner_idx = owner_keys.index(curr_owner_disp) if curr_owner_disp in owner_keys else 0
-
-        sup_keys = ["None"] + owner_keys
+        sup_keys, sup_idx, sup_map = _people_choice(
+            user_opts, task.get("supervisor_email"), none_label="None")
         curr_sup_disp = _find_display(user_opts, task.get("supervisor_email")) or "None"
-        sup_idx = sup_keys.index(curr_sup_disp) if curr_sup_disp in sup_keys else 0
 
         curr_deadline = _parse_date(task.get("deadline"))
 
@@ -536,7 +566,8 @@ def task_details_modal(task, can_edit, deliverables=None):
                 )
             with c_no:
                 new_code_no = st.number_input(
-                    "No.", min_value=1, step=1, value=int(task.get("code_no") or 1),
+                    "No.", min_value=1, step=1, value=int(task.get("code_no") or K.next_free(K.used_task_nos(
+                        task.get("project_id"), task.get("deliverable_id")))),
                     key=f"task_no_{task['id']}",
                     help="Number within the deliverable. Any free number is accepted. "
                          "Moving the task keeps it if free there, else takes the first free.",
@@ -580,8 +611,8 @@ def task_details_modal(task, can_edit, deliverables=None):
         new_status = status_options[display_options.index(new_status_display)]
         new_deliv_id = deliv_opts[new_deliv_name]
         if _is_admin_modal:
-            new_owner_email = user_opts.get(new_owner_disp) or task.get("owner_email")
-            new_sup_email = user_opts.get(new_sup_disp) if new_sup_disp != "None" else None
+            new_owner_email = owner_map.get(new_owner_disp)
+            new_sup_email = sup_map.get(new_sup_disp)
         else:
             new_owner_email = task.get("owner_email")
             new_sup_email = task.get("supervisor_email")
@@ -721,13 +752,11 @@ def subtask_details_modal(subtask, can_edit):
         if curr_status not in status_options:
             curr_status = "Not started"
 
-        owner_keys = list(user_opts.keys())
+        owner_keys, owner_idx, owner_map = _people_choice(user_opts, subtask.get("owner_email"))
         curr_owner_disp = _find_display(user_opts, subtask.get("owner_email"))
-        owner_idx = owner_keys.index(curr_owner_disp) if curr_owner_disp in owner_keys else 0
-
-        sup_keys = ["None"] + owner_keys
+        sup_keys, sup_idx, sup_map = _people_choice(
+            user_opts, subtask.get("supervisor_email"), none_label="None")
         curr_sup_disp = _find_display(user_opts, subtask.get("supervisor_email")) or "None"
-        sup_idx = sup_keys.index(curr_sup_disp) if curr_sup_disp in sup_keys else 0
 
         curr_deadline = _parse_date(subtask.get("deadline"))
 
@@ -758,7 +787,8 @@ def subtask_details_modal(subtask, can_edit):
                     )
                 with c_no:
                     new_code_no = st.number_input(
-                        "No.", min_value=1, step=1, value=int(subtask.get("code_no") or 1),
+                        "No.", min_value=1, step=1, value=int(subtask.get("code_no") or K.next_free(
+                            K.used_subtask_nos(subtask.get("task_id")))),
                         key=f"subtask_no_{subtask['id']}",
                         help="Number within the task. Any free number is accepted.")
             else:
@@ -805,8 +835,8 @@ def subtask_details_modal(subtask, can_edit):
 
         new_status = status_options[display_options.index(new_status_display)]
         if _is_admin_modal:
-            new_owner_email = user_opts.get(new_owner_disp) or subtask.get("owner_email")
-            new_sup_email = user_opts.get(new_sup_disp) if new_sup_disp != "None" else None
+            new_owner_email = owner_map.get(new_owner_disp)
+            new_sup_email = sup_map.get(new_sup_disp)
         else:
             new_owner_email = subtask.get("owner_email")
             new_sup_email = subtask.get("supervisor_email")
@@ -1242,7 +1272,8 @@ def deliverable_details_modal(deliverable: dict, can_edit: bool = False, breadcr
                 cn, cnm = st.columns([1, 3.5])
                 with cn:
                     e_code_no = st.number_input(
-                        "No.", min_value=1, step=1, value=int(deliverable.get("code_no") or 1),
+                        "No.", min_value=1, step=1, value=int(deliverable.get("code_no") or K.next_free(
+                            K.used_deliverable_nos(deliverable.get("project_id")))),
                         help="Number within the project. Any free number is accepted; the "
                              "codes of its tasks follow.")
                 with cnm:
@@ -1261,26 +1292,21 @@ def deliverable_details_modal(deliverable: dict, can_edit: bool = False, breadcr
             )
             e_dead = st.date_input("Deadline", value=_parse_date(d_dead), format="DD/MM/YYYY")
 
-        owner_opts = {f"{u.get('name', u['email'])} ({u['email']})": u["email"] for u in (users_rows or [])}
-        owner_labels = list(owner_opts.keys())
-        default_owner_idx = 0
-        if d_owner:
-            for i, lab in enumerate(owner_labels):
-                if owner_opts[lab] == d_owner:
-                    default_owner_idx = i
-                    break
-        e_owner_label = st.selectbox("Owner", owner_labels, index=default_owner_idx)
-
-        sup_opts = {"None": None}
-        sup_opts.update({f"{u.get('name', u['email'])} ({u['email']})": u["email"] for u in (users_rows or [])})
-        sup_labels = list(sup_opts.keys())
-        default_sup_idx = 0
-        if d_sup:
-            for i, lab in enumerate(sup_labels):
-                if sup_opts[lab] == d_sup:
-                    default_sup_idx = i
-                    break
-        e_sup_label = st.selectbox("Supervisor", sup_labels, index=default_sup_idx)
+        people = {f"{u.get('name', u['email'])} ({u['email']})": u["email"]
+                  for u in (users_rows or [])}
+        if st.session_state.get("user_role") == "admin":
+            owner_labels, default_owner_idx, owner_opts = _people_choice(people, d_owner)
+            e_owner_label = st.selectbox("Owner", owner_labels, index=default_owner_idx)
+            sup_labels, default_sup_idx, sup_opts = _people_choice(
+                people, d_sup, none_label="None")
+            e_sup_label = st.selectbox("Supervisor", sup_labels, index=default_sup_idx)
+        else:
+            # Only admins reassign (as for tasks): an owner could otherwise
+            # make themselves supervisor and sign off their own deliverable.
+            owner_opts, sup_opts = {"_": d_owner}, {"_": d_sup}
+            e_owner_label = e_sup_label = "_"
+            st.caption(f"Owner: {_find_display(people, d_owner) or d_owner or '—'} · "
+                       f"Supervisor: {_find_display(people, d_sup) or d_sup or '—'}")
         e_desc = _md_editor(
             value=d_desc,
             key=f"deliv_desc_{d_id}",
@@ -1330,6 +1356,13 @@ def deliverable_details_modal(deliverable: dict, can_edit: bool = False, breadcr
                 })
             elif e_status != "Completed" and d_status == "Completed":
                 payload["completion_state"] = None
+            # Only the fields that changed (lesson 2026-06-10): writing the
+            # whole row clobbered concurrent edits, description included.
+            payload = {k: v for k, v in payload.items()
+                       if k.startswith("completion_") or deliverable.get(k) != v}
+            if not payload:
+                st.info("No changes to save.")
+                return
             try:
                 # update_row REPORTS failure, it does not raise: check it, or a
                 # rejected write would still say "Saved!".

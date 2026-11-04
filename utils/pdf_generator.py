@@ -619,7 +619,10 @@ def generate_workload_pdf(workload_data: list) -> "BytesIO":
                 sc        = proj["status_counts"]
                 stato_txt = "  ".join(f"{cnt} {s}" for s, cnt in sorted(sc.items()))
                 role_p    = proj["role"]
-                est_proj  = sum(t.get("estimate_hours") or 0 for t in proj["tasks"])
+                # owned tasks only, like the person's headline total (the list
+                # also holds supervised tasks, which double-counted the hours)
+                est_proj  = sum(t.get("estimate_hours") or 0 for t in proj["tasks"]
+                                if t.get("owner_email") == (person.get("user") or {}).get("email"))
                 hrs_p     = f"{int(est_proj)}h" if est_proj > 0 else "—"
                 proj_table_data.append([
                     Paragraph(proj["project_name"], normal),

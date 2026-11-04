@@ -74,6 +74,16 @@ def _fmt_date(d: str | None) -> str:
         return d
 
 
+
+def _first_name(name: str | None, email: str | None = None) -> str:
+    """First word of the name, never an IndexError: a blank name used to make
+    the save look failed (the row was written, the e-mail step crashed)."""
+    for v in (name, (email or "").split("@")[0], "there"):
+        parts = str(v or "").split()
+        if parts:
+            return parts[0]
+    return "there"
+
 def _get_name_from_email(email: str) -> str:
     """Try to resolve display name from users table."""
     try:
@@ -93,7 +103,7 @@ def send_task_assigned(task: dict, assignee_email: str, assigner_name: str) -> b
 
     cfg       = _get_settings()
     app_url   = cfg.get("app_url", "http://localhost:8501")
-    recipient_name = _get_name_from_email(assignee_email).split()[0]
+    recipient_name = _first_name(_get_name_from_email(assignee_email), assignee_email)
 
     seq_id    = task.get("sequence_id") or f"T-{task.get('id', '?')}"
     task_name = task.get("name", "")
@@ -149,7 +159,7 @@ def send_task_comment(task: dict, recipient_email: str, author_name: str, body_t
 
     cfg     = _get_settings()
     app_url = cfg.get("app_url", "http://localhost:8501")
-    recipient_name = _get_name_from_email(recipient_email).split()[0]
+    recipient_name = _first_name(_get_name_from_email(recipient_email), recipient_email)
 
     seq_id    = task.get("sequence_id") or f"{ {'subtask': 'S', 'deliverable': 'D'}.get(kind, 'T') }-{task.get('id', '?')}"
     task_name = task.get("name", "")
@@ -238,7 +248,7 @@ def send_deliverable_signoff_request(deliverable: dict, to_email: str,
         return False
     cfg = _get_settings()
     app_url = cfg.get("app_url", "http://localhost:8501")
-    who = _get_name_from_email(to_email).split()[0]
+    who = _first_name(_get_name_from_email(to_email), to_email)
     name, proj_line = _deliv_lines(deliverable)
     note = (note or "").strip()
 
@@ -281,7 +291,7 @@ def send_deliverable_signoff_approved(deliverable: dict, to_email: str,
         return False
     cfg = _get_settings()
     app_url = cfg.get("app_url", "http://localhost:8501")
-    who = _get_name_from_email(to_email).split()[0]
+    who = _first_name(_get_name_from_email(to_email), to_email)
     name, proj_line = _deliv_lines(deliverable)
     note = (note or "").strip()
 
@@ -319,7 +329,7 @@ def send_deliverable_signoff_rejected(deliverable: dict, to_email: str,
         return False
     cfg = _get_settings()
     app_url = cfg.get("app_url", "http://localhost:8501")
-    who = _get_name_from_email(to_email).split()[0]
+    who = _first_name(_get_name_from_email(to_email), to_email)
     name, proj_line = _deliv_lines(deliverable)
     reason = (reason or "").strip()
 
@@ -359,7 +369,7 @@ def send_item_reopened(item: dict, to_email: str, actor_name: str,
         return False
     cfg = _get_settings()
     app_url = cfg.get("app_url", "http://localhost:8501")
-    who = _get_name_from_email(to_email).split()[0]
+    who = _first_name(_get_name_from_email(to_email), to_email)
     kind = "subtask" if item.get("_kind") == "subtask" else "task"
     name = item.get("name", "")
     seq = item.get("sequence_id")
@@ -400,7 +410,7 @@ def send_deadline_reminder(task: dict, assignee_email: str, days_left: int) -> b
 
     cfg       = _get_settings()
     app_url   = cfg.get("app_url", "http://localhost:8501")
-    recipient_name = _get_name_from_email(assignee_email).split()[0]
+    recipient_name = _first_name(_get_name_from_email(assignee_email), assignee_email)
 
     seq_id    = task.get("sequence_id") or f"T-{task.get('id', '?')}"
     task_name = task.get("name", "")
@@ -429,7 +439,7 @@ def send_task_overdue(task: dict, assignee_email: str) -> bool:
 
     cfg       = _get_settings()
     app_url   = cfg.get("app_url", "http://localhost:8501")
-    recipient_name = _get_name_from_email(assignee_email).split()[0]
+    recipient_name = _first_name(_get_name_from_email(assignee_email), assignee_email)
 
     seq_id    = task.get("sequence_id") or f"T-{task.get('id', '?')}"
     task_name = task.get("name", "")
@@ -572,7 +582,7 @@ def send_weekly_briefing(
     today = datetime.date.today()
     monday = today - datetime.timedelta(days=today.weekday())
     friday = monday + datetime.timedelta(days=4)
-    first_name = (name or to_email).split()[0]
+    first_name = _first_name(name, to_email)
 
     overdue_sorted = sorted(overdue, key=_task_sort_key)
     upcoming_sorted = sorted(upcoming, key=_task_sort_key)

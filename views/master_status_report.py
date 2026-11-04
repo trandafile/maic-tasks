@@ -26,6 +26,11 @@ def show_master_status_report():
         except Exception as e:
             st.error(f"Report generation error: {e}")
             return
+        st.session_state["_msr_payload"] = payload
+    elif st.session_state.get("_msr_payload") is not None:
+        # keep the generated report across the rerun of «Email»/«Download»:
+        # without Auto-generate the Email button could never work
+        payload = st.session_state["_msr_payload"]
 
     if not payload:
         st.info("Generate the report to view/export it.")

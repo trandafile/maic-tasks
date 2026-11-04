@@ -67,7 +67,8 @@ def _df_to_grid(df: pd.DataFrame, activities: list[dict], cup: str) -> dict:
     return grid
 
 
-def _render_editor(activities, grid, year, month, cup, can_edit: bool) -> pd.DataFrame:
+def _render_editor(activities, grid, year, month, cup, can_edit: bool,
+                   editor_key: str | None = None) -> pd.DataFrame:
     df = _grid_to_df(activities, grid, year, month, cup)
     n = days_in_month(year, month)
 
@@ -88,7 +89,10 @@ def _render_editor(activities, grid, year, month, cup, can_edit: bool) -> pd.Dat
         use_container_width=True,
         column_config=col_cfg,
         num_rows="fixed",
-        key=f"ts_editor_{year}_{month}",
+        # one editor per person/contract/month and per autofill/clear: with a
+        # key on year+month only, manual edits survived Autofill/Clear and
+        # moved to the next person an admin opened for the same month
+        key=editor_key or f"ts_editor_{year}_{month}",
     )
 
 
@@ -204,10 +208,12 @@ def show_timesheets():
                 activities, daily, year, month,
                 contract.get("start_date"), contract.get("end_date"),
             )
+            st.session_state[f"{state_key}_v"] = st.session_state.get(f"{state_key}_v", 0) + 1
             st.rerun()
     with a2:
         if st.button("🧹 Clear", disabled=not can_edit, use_container_width=True):
             st.session_state[state_key] = {}
+            st.session_state[f"{state_key}_v"] = st.session_state.get(f"{state_key}_v", 0) + 1
             st.rerun()
 
     status = (ts_row or {}).get("status", "missing")
@@ -225,7 +231,8 @@ def show_timesheets():
         "Hours per activity and day. Weekends and days outside the contract are left "
         "empty by autofill — you can still type into them if you really worked."
     )
-    edited = _render_editor(activities, grid, year, month, cup, can_edit)
+    edited = _render_editor(activities, grid, year, month, cup, can_edit,
+                            editor_key=f"ts_ed{state_key}_{st.session_state.get(f'{state_key}_v', 0)}")
     if can_edit:
         grid = _df_to_grid(edited, activities, cup)
         st.session_state[state_key] = grid

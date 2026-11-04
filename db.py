@@ -31,6 +31,19 @@ from datetime import date as _dt_date
 
 from utils.helpers import DEFAULT_DELIVERABLE_TAG_STYLES
 
+def _all_rows(make_query, page: int = 1000) -> list[dict]:
+    """Every row of a query. PostgREST returns at most 1000 rows per request,
+    so a plain .execute() silently truncated long tables (sign-ins, status
+    history, comments). `make_query` builds a FRESH query each call."""
+    out, start = [], 0
+    while True:
+        chunk = make_query().range(start, start + page - 1).execute().data or []
+        out += chunk
+        if len(chunk) < page:
+            return out
+        start += page
+
+
 # ── Projects ─────────────────────────────────────────────────────────────────
 
 def get_projects(show_archived: bool = False) -> list:
@@ -784,7 +797,7 @@ def get_workload_per_person() -> list[dict]:
         # status_counts over owned tasks only (for progress bars)
         status_counts: dict[str, int] = {}
         for t in owned_tasks:
-            s = t.get("status", "Not started")
+            s = t.get("status") or "Not started"   # NULL status: no TypeError when sorted
             status_counts[s] = status_counts.get(s, 0) + 1
 
         projects_detail = []
@@ -799,7 +812,7 @@ def get_workload_per_person() -> list[dict]:
 
             sc: dict[str, int] = {}
             for t in [t for t in user_tasks if t.get("project_id") == pid]:
-                s = t.get("status", "Not started")
+                s = t.get("status") or "Not started"   # NULL status: no TypeError when sorted
                 sc[s] = sc.get(s, 0) + 1
 
             projects_detail.append({
@@ -1100,8 +1113,8 @@ def add_comment(task_id: int | None, author_email: str | None, body: str,
 def get_subtask_comment_summary(task_id: int) -> dict[int, int]:
     """{subtask_id: n} of human comments on a task's subtasks."""
     try:
-        rows = supabase.table("comments").select("subtask_id").eq(
-            "task_id", task_id).eq("is_system_event", False).execute().data or []
+        rows = _all_rows(lambda: supabase.table("comments").select("subtask_id").eq(
+            "task_id", task_id).eq("is_system_event", False))
     except Exception:
         return {}
     out: dict[int, int] = {}
@@ -1140,10 +1153,12 @@ def get_comment_counts(task_ids: list[int] | None = None) -> dict[int, int]:
     shows. Empty/failed → {} (badge simply not shown).
     """
     def _fetch(cols):
-        q = supabase.table("comments").select(cols).eq("is_system_event", False)
-        if task_ids:
-            q = q.in_("task_id", list(task_ids))
-        return q.execute().data or []
+        def make():
+            q = supabase.table("comments").select(cols).eq("is_system_event", False)
+            if task_ids:
+                q = q.in_("task_id", list(task_ids))
+            return q
+        return _all_rows(make)
 
     try:
         try:
@@ -1164,8 +1179,8 @@ def get_comment_counts(task_ids: list[int] | None = None) -> dict[int, int]:
 def get_deliverable_comment_counts() -> dict[int, int]:
     """{deliverable_id: n} of human comments, for the badge on deliverables."""
     try:
-        rows = supabase.table("comments").select("deliverable_id").eq(
-            "is_system_event", False).execute().data or []
+        rows = _all_rows(lambda: supabase.table("comments").select("deliverable_id").eq(
+            "is_system_event", False))
     except Exception:
         return {}
     counts: dict[int, int] = {}
@@ -1179,8 +1194,8 @@ def get_deliverable_comment_counts() -> dict[int, int]:
 def get_subtask_comment_counts() -> dict[int, int]:
     """{subtask_id: n} of human comments, for the badge on subtask rows."""
     try:
-        rows = supabase.table("comments").select("subtask_id").eq(
-            "is_system_event", False).execute().data or []
+        rows = _all_rows(lambda: supabase.table("comments").select("subtask_id").eq(
+            "is_system_event", False))
     except Exception:
         return {}
     counts: dict[int, int] = {}
@@ -1669,6 +1684,14 @@ def quick_update(table: str, item_id: int, *, status: str | None = None,
     if (note_append or "").strip():
         stamp = _dt_date.today().strftime("%d/%m/%Y")
         line = f"**{stamp}** — {note_append.strip()}"
+        # Re-read the notes right before appending: the page's copy may be
+        # stale, and writing it back would undo someone else's edit.
+        try:
+            fresh = supabase.table(table).select("notes").eq("id", item_id).execute().data
+            if fresh:
+                current_notes = fresh[0].get("notes") or ""
+        except Exception:
+            pass
         payload["notes"] = (current_notes + "\n\n" + line).strip() if current_notes else line
 
     ok, err, _ = update_row(table, item_id, payload)
@@ -1737,12 +1760,12 @@ def get_activity_stats(user_email: str | None = None, weeks: int = 8) -> dict:
     since = (_dt_date.today() - _dt_mod.timedelta(weeks=weeks)).isoformat()
     out = {"by_week": {}, "completed_by_week": {}, "total": 0, "available": True}
     try:
-        q = supabase.table("status_history").select(
-            "new_status, changed_at, changed_by_email"
-        ).gte("changed_at", since)
-        if user_email:
-            q = q.eq("changed_by_email", user_email)
-        rows = q.execute().data or []
+        def make():
+            q = supabase.table("status_history").select(
+                "new_status, changed_at, changed_by_email"
+            ).gte("changed_at", since)
+            return q.eq("changed_by_email", user_email) if user_email else q
+        rows = _all_rows(make)
     except Exception as exc:
         print(f"[db.get_activity_stats] {exc}")
         out["available"] = False
@@ -1803,9 +1826,9 @@ def get_user_engagement(since: _dt_date, until: _dt_date | None = None) -> dict:
 
     history_available = True
     try:
-        rows = supabase.table("status_history").select(
+        rows = _all_rows(lambda: supabase.table("status_history").select(
             "changed_by_email, new_status, changed_at"
-        ).gte("changed_at", since_iso).lte("changed_at", until_iso).execute().data or []
+        ).gte("changed_at", since_iso).lte("changed_at", until_iso))
     except Exception as exc:
         print(f"[db.get_user_engagement] status_history: {exc}")
         rows, history_available = [], False
@@ -1821,10 +1844,10 @@ def get_user_engagement(since: _dt_date, until: _dt_date | None = None) -> dict:
             p["last_contribution"] = ts
 
     try:
-        crows = supabase.table("comments").select(
+        crows = _all_rows(lambda: supabase.table("comments").select(
             "author_email, created_at"
         ).eq("is_system_event", False).gte("created_at", since_iso).lte(
-            "created_at", until_iso).execute().data or []
+            "created_at", until_iso))
     except Exception as exc:
         print(f"[db.get_user_engagement] comments: {exc}")
         crows = []
@@ -1839,8 +1862,8 @@ def get_user_engagement(since: _dt_date, until: _dt_date | None = None) -> dict:
 
     logins_available = True
     try:
-        lrows = supabase.table("login_events").select("email, at").gte(
-            "at", since_iso).lte("at", until_iso).execute().data or []
+        lrows = _all_rows(lambda: supabase.table("login_events").select("email, at").gte(
+            "at", since_iso).lte("at", until_iso))
     except Exception as exc:
         print(f"[db.get_user_engagement] login_events: {exc}")
         lrows, logins_available = [], False
@@ -2029,7 +2052,7 @@ def request_deliverable_completion(deliverable_id: int, requester_email: str,
     if blocking:
         return False, f"It cannot be declared finished yet: {blocking}"
     try:
-        supabase.table("deliverables").update({
+        res = supabase.table("deliverables").update({
             "completion_state":        SIGNOFF_PENDING,
             "completion_requested_by": requester_email,
             "completion_requested_at": now_iso(),
@@ -2038,6 +2061,8 @@ def request_deliverable_completion(deliverable_id: int, requester_email: str,
             "completion_decided_at":   None,
             "completion_decision_note": None,
         }).eq("id", deliverable_id).execute()
+        if not res.data:    # PostgREST: zero rows updated is not an exception
+            return False, "The deliverable was not updated (not found?)."
         return True, ""
     except Exception as exc:
         if _is_missing_column(exc):
@@ -2054,13 +2079,15 @@ def approve_deliverable_completion(deliverable_id: int, approver_email: str,
     if blocking:
         return False, f"It cannot be closed yet: {blocking}"
     try:
-        supabase.table("deliverables").update({
+        res = supabase.table("deliverables").update({
             "status":                  "Completed",
             "completion_state":        SIGNOFF_APPROVED,
             "completion_decided_by":   approver_email,
             "completion_decided_at":   now_iso(),
             "completion_decision_note": (note or "").strip() or None,
         }).eq("id", deliverable_id).execute()
+        if not res.data:    # PostgREST: zero rows updated is not an exception
+            return False, "The deliverable was not updated (not found?)."
         archive_deliverable_closed_work(deliverable_id)
         return True, ""
     except Exception as exc:
@@ -2074,12 +2101,14 @@ def reject_deliverable_completion(deliverable_id: int, approver_email: str,
     """Send it back. Clears the request so the owner can resubmit; the reason
     travels back to them by e-mail and stays on the record."""
     try:
-        supabase.table("deliverables").update({
+        res = supabase.table("deliverables").update({
             "completion_state":        None,
             "completion_decided_by":   approver_email,
             "completion_decided_at":   now_iso(),
             "completion_decision_note": (reason or "").strip() or None,
         }).eq("id", deliverable_id).execute()
+        if not res.data:    # PostgREST: zero rows updated is not an exception
+            return False, "The deliverable was not updated (not found?)."
         return True, ""
     except Exception as exc:
         if _is_missing_column(exc):
@@ -2090,12 +2119,14 @@ def reject_deliverable_completion(deliverable_id: int, approver_email: str,
 def reopen_deliverable(deliverable_id: int, actor_email: str) -> tuple[bool, str]:
     """Undo a closure: back to 'Working on', sign-off cleared."""
     try:
-        supabase.table("deliverables").update({
+        res = supabase.table("deliverables").update({
             "status":                "Working on",
             "completion_state":      None,
             "completion_decided_by": actor_email,
             "completion_decided_at": now_iso(),
         }).eq("id", deliverable_id).execute()
+        if not res.data:    # PostgREST: zero rows updated is not an exception
+            return False, "The deliverable was not updated (not found?)."
         return True, ""
     except Exception as exc:
         if _is_missing_column(exc):
@@ -2584,9 +2615,13 @@ def get_meeting_delta(since: _dt_date, until: _dt_date | None = None) -> dict:
     # Status changes in the window (optional: absent before the migration)
     changed_ids: set[int] = set()
     try:
-        hist = supabase.table("status_history").select("item_id, item_type, changed_at").gte(
-            "changed_at", since.isoformat()
-        ).execute().data or []
+        # bounded at `until` too: a deck for a past window listed as "moved"
+        # items whose status changed only afterwards
+        end = (until + _dt_mod.timedelta(days=1)).isoformat()
+        hist = _all_rows(lambda: supabase.table("status_history")
+                         .select("item_id, item_type, changed_at")
+                         .eq("item_type", "task")
+                         .gte("changed_at", since.isoformat()).lt("changed_at", end))
         changed_ids = {h["item_id"] for h in hist if h.get("item_type") == "task"}
     except Exception:
         pass
@@ -3085,12 +3120,18 @@ def get_pending_timesheets(user_email: str, today: _dt_date | None = None) -> li
     periods.append((today.year, today.month))
 
     pending: list[dict] = []
+    seen: set = set()
     for c in get_timesheet_contracts(user_email):
         for (y, m) in periods:
-            # The month is in scope only if the contract covers at least one of its days.
-            last_day = _month_last_day(y, m)
-            if not (contract_covers(c, _dt_date(y, m, 1)) or contract_covers(c, last_day)):
+            # In scope when the contract period OVERLAPS the month (checking only
+            # the first and last day skipped a contract that starts and ends
+            # inside the month).
+            if not _contract_overlaps_month(c, y, m):
                 continue
+            # two active contracts on the same project share one timesheet
+            if (c["project_id"], y, m) in seen:
+                continue
+            seen.add((c["project_id"], y, m))
             ts = get_timesheet(user_email, c["project_id"], y, m)
             if ts and ts.get("status") == "completed":
                 continue
@@ -3102,6 +3143,17 @@ def get_pending_timesheets(user_email: str, today: _dt_date | None = None) -> li
                 "status": (ts or {}).get("status", "missing"),
             })
     return pending
+
+
+def _contract_overlaps_month(contract: dict, year: int, month: int) -> bool:
+    def _d(v):
+        try:
+            return _dt_date.fromisoformat(str(v)[:10]) if v else None
+        except ValueError:
+            return None
+    first, last = _dt_date(year, month, 1), _month_last_day(year, month)
+    start, end = _d(contract.get("start_date")), _d(contract.get("end_date"))
+    return (start is None or start <= last) and (end is None or end >= first)
 
 
 def _month_last_day(year: int, month: int) -> _dt_date:

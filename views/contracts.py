@@ -64,14 +64,20 @@ def _contract_form(existing: dict | None, users: list, projects: list, key: str)
     proj_opts = {"— none —": None}
     proj_opts.update({_proj_label(p): p["id"] for p in projects})
 
+    # Person OUTSIDE the form: inside it, the fiscal code below was filled for
+    # the person shown when the form loaded and did not follow a new choice,
+    # so the wrong code could be stored on (and printed for) another person.
+    cur_user = next((k for k, v in user_opts.items() if v == ex.get("user_email")), None)
+    u_label = st.selectbox(
+        "Person*", list(user_opts.keys()),
+        index=list(user_opts).index(cur_user) if cur_user else 0,
+        key=f"contract_person_{key}",
+    )
+
     with st.form(f"contract_form_{key}"):
         c1, c2 = st.columns([2, 1])
         with c1:
-            cur_user = next((k for k, v in user_opts.items() if v == ex.get("user_email")), None)
-            u_label = st.selectbox(
-                "Person*", list(user_opts.keys()),
-                index=list(user_opts).index(cur_user) if cur_user else 0,
-            )
+            st.markdown(f"**{u_label}**")
         with c2:
             ctype = st.selectbox(
                 "Type*", ["contract", "phd"],
@@ -114,6 +120,7 @@ def _contract_form(existing: dict | None, users: list, projects: list, key: str)
         fiscal = st.text_input(
             "Fiscal code (of the person)",
             value=next((u.get("fiscal_code") or "" for u in users if u["email"] == user_opts[u_label]), ""),
+            key=f"contract_cf_{key}_{user_opts[u_label]}",
             help="Stored on the user; printed in the timesheet header.",
         )
         active = st.checkbox("Active", value=bool(ex.get("is_active", True)))

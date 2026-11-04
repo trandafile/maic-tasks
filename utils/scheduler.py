@@ -69,7 +69,12 @@ def check_and_send_deadline_reminders() -> dict:
         )
         tasks = supabase.table("tasks").select("*").eq("is_archived", False).execute().data or []
         subtasks = supabase.table("subtasks").select("*").eq("is_archived", False).execute().data or []
-        projects = supabase.table("projects").select("id, name, acronym").execute().data or []
+        projects = supabase.table("projects").select("id, name, acronym, is_archived").execute().data or []
+        # no reminders for work in archived (closed) projects, as on the Dashboard
+        archived_projects = {p["id"] for p in projects if p.get("is_archived")}
+        tasks = [t for t in tasks if t.get("project_id") not in archived_projects]
+        live_task_ids = {t["id"] for t in tasks}
+        subtasks = [s for s in subtasks if s.get("task_id") in live_task_ids]
         deliverables = supabase.table("deliverables").select("id, name").execute().data or []
 
         proj_map = {project["id"]: project for project in projects}
@@ -135,6 +140,11 @@ def check_and_send_deadline_reminders() -> dict:
                 and item.get("owner_email") != email
             ]
 
+            # Claim the week BEFORE sending: the cron and a first session (or two
+            # sessions on Monday morning) both saw last week's date and both
+            # sent. Only the run whose conditional update returns the row sends.
+            if not _claim_weekly(supabase, email, user.get("last_reminder_sent"), today_str):
+                continue
             if send_weekly_briefing(
                 to_email=email,
                 name=user.get("name") or email,
@@ -144,8 +154,9 @@ def check_and_send_deadline_reminders() -> dict:
                 supervised_blocked=supervised_blocked,
                 threshold=threshold,
             ):
-                _update_user_last_reminder(supabase, email, today_str)
                 summary["briefings_sent"] += 1
+            else:  # not sent: give the claim back so a later run retries
+                _update_user_last_reminder(supabase, email, user.get("last_reminder_sent"))
 
         # ── One-shot alert the day after a deadline passed ────────────────────
         for table_name, records, is_subtask in (
@@ -160,6 +171,9 @@ def check_and_send_deadline_reminders() -> dict:
                 if record.get("last_reminder_sent") == today_str:
                     continue
 
+                if not _claim_item(supabase, table_name, record["id"],
+                                   record.get("last_reminder_sent"), today_str):
+                    continue          # another run is sending this alert
                 enriched = enrich(record, is_subtask=is_subtask)
                 recipients = [
                     email
@@ -175,8 +189,9 @@ def check_and_send_deadline_reminders() -> dict:
                         sent_any = True
                         summary["alerts_sent"] += 1
 
-                if sent_any:
-                    _update_item_last_reminder(supabase, table_name, record["id"], today_str)
+                if not sent_any:   # give the claim back
+                    _update_item_last_reminder(supabase, table_name, record["id"],
+                                               record.get("last_reminder_sent"))
 
         return summary
 
@@ -184,6 +199,28 @@ def check_and_send_deadline_reminders() -> dict:
         print(f"[scheduler] Errore durante il check scadenze: {e}")
         summary["error"] = str(e)
         return summary
+
+
+def _claim(q, previous):
+    """Conditional update: matches only while last_reminder_sent is still the
+    value this run read. Returns True when this run won the row."""
+    q = q.is_("last_reminder_sent", "null") if not previous else q.eq(
+        "last_reminder_sent", str(previous)[:10])
+    try:
+        return bool(q.execute().data)
+    except Exception as e:
+        print(f"[scheduler] claim failed: {e}")
+        return False
+
+
+def _claim_weekly(supabase, email: str, previous, today_str: str) -> bool:
+    return _claim(supabase.table("users").update({"last_reminder_sent": today_str})
+                  .eq("email", email), previous)
+
+
+def _claim_item(supabase, table: str, item_id: int, previous, today_str: str) -> bool:
+    return _claim(supabase.table(table).update({"last_reminder_sent": today_str})
+                  .eq("id", item_id), previous)
 
 
 def _item_key(item: dict) -> tuple:

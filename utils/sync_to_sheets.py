@@ -4,6 +4,15 @@ from supabase import create_client, Client
 import streamlit as st
 
 
+def _col(n: int) -> str:
+    """1 -> A, 27 -> AA."""
+    out = ""
+    while n:
+        n, r = divmod(n - 1, 26)
+        out = chr(65 + r) + out
+    return out
+
+
 def _normalize_rows(data: list[dict]) -> list[list[str]]:
     """Convert a list of dict records to a 2D matrix (header + rows) of strings."""
     if not data:
@@ -22,6 +31,24 @@ def _normalize_rows(data: list[dict]) -> list[list[str]]:
             for col in columns
         ])
     return values
+
+
+# Columns never copied into the backup sheet (secrets).
+_SECRET_COLUMNS = {"smtp_password"}
+
+
+def _read_all(supabase, table_name: str) -> list[dict]:
+    """Every row: PostgREST returns at most 1000 rows per request, so a plain
+    select("*") silently truncated tasks, subtasks and comments."""
+    out, start = [], 0
+    while True:
+        chunk = (supabase.table(table_name).select("*")
+                 .range(start, start + 999).execute().data or [])
+        out += chunk
+        if len(chunk) < 1000:
+            break
+        start += 1000
+    return [{k: v for k, v in r.items() if k not in _SECRET_COLUMNS} for r in out]
 
 
 def backup_supabase_to_sheets():
@@ -92,16 +119,30 @@ def backup_supabase_to_sheets():
             "task_dependencies",
             "comments",
             "settings",
+            # added with the features that came later
+            "status_history",
+            "conferences",
+            "contracts",
+            "project_activities",
+            "timesheets",
+            "deliverable_drafts",
+            "login_events",
+            "gantt_items",
+            "proposals",
+            "effort_plan",
         ]
+        optional = set(tables_to_sync[10:])   # may not exist before their migration
 
         synced = []
         for table_name in tables_to_sync:
 
             # Leggi da Supabase
             try:
-                response = supabase.table(table_name).select("*").execute()
-                data = response.data
+                data = _read_all(supabase, table_name)
             except Exception as e:
+                if table_name in optional:
+                    synced.append(f"{table_name} (assente, saltata)")
+                    continue
                 return False, (
                     f"Errore lettura tabella '{table_name}' "
                     f"({type(e).__name__}): {e}"
@@ -120,10 +161,22 @@ def backup_supabase_to_sheets():
                     cols="30",
                 )
 
-            # Sovrascrivi con i dati aggiornati
-            worksheet.clear()
+            # Write first, then clear only what lies beyond the new data: with
+            # clear() first, a failed update left the backup sheet empty.
             if matrix:
+                n_rows, n_cols = len(matrix), max(len(r) for r in matrix)
+                if worksheet.row_count < n_rows or worksheet.col_count < n_cols:
+                    worksheet.resize(rows=max(worksheet.row_count, n_rows),
+                                     cols=max(worksheet.col_count, n_cols))
                 worksheet.update(range_name="A1", values=matrix)
+                if worksheet.row_count > n_rows:
+                    worksheet.batch_clear([f"A{n_rows + 1}:{_col(worksheet.col_count)}"
+                                           f"{worksheet.row_count}"])
+                if worksheet.col_count > n_cols:
+                    worksheet.batch_clear([f"{_col(n_cols + 1)}1:{_col(worksheet.col_count)}"
+                                           f"{n_rows}"])
+            else:
+                worksheet.clear()
 
             synced.append(f"{table_name} ({row_count} righe)")
 

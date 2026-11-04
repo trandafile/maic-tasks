@@ -1367,10 +1367,22 @@ def show_projects():
                             with a_arch:
                                 if is_admin and not d.get("is_archived"):
                                     if st.button("🗑️", key=f"arch_del_{d_id}", type="tertiary",
-                                                 help="Archive deliverable"):
-                                        supabase.table("deliverables").update(
-                                            {"is_archived": True}).eq("id", d_id).execute()
-                                        st.rerun()
+                                                 help="Archive deliverable (only when its "
+                                                      "work is closed)"):
+                                        # Archiving with open tasks hid them from
+                                        # Projects while they stayed in Dashboard
+                                        # and My Week: same gate as the sign-off.
+                                        from db import deliverable_open_work, open_work_message
+                                        blocking = open_work_message(deliverable_open_work(d_id))
+                                        if blocking:
+                                            st.toast(f"🔒 Not archived — {blocking}")
+                                        else:
+                                            res = supabase.table("deliverables").update(
+                                                {"is_archived": True}).eq("id", d_id).execute()
+                                            if not res.data:
+                                                st.toast("Not archived: no row was updated.")
+                                            else:
+                                                st.rerun()
 
                         if deliv_tasks:
                             for t in deliv_tasks:
