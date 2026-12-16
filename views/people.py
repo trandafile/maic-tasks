@@ -83,8 +83,9 @@ def _phd_status_label(user: dict) -> str:
 
 
 def show_people() -> None:
-    if st.session_state.get("user_role") != "admin":
-        st.error("⛔ Restricted area — administrators only.")
+    from utils.permissions import can_open
+    if not can_open("People"):
+        st.error("⛔ Restricted area — administrators and superusers only.")
         return
 
     st.title("👥 People — Publications Dashboard")

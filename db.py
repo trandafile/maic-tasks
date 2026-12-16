@@ -3280,6 +3280,56 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS is_task_manager BOOLEAN DEFAULT FALSE
 """
 
 
+SUPERUSER_MIGRATION_SQL = """\
+-- Run once in Supabase SQL Editor -> role «superuser»: People, Project Gantt
+-- and Master Status Report limited to the projects they are enabled on
+-- (or to every project with superuser_all_projects). No Admin Panel.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS superuser_all_projects BOOLEAN DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS superuser_project_ids BIGINT[] DEFAULT '{}';
+"""
+
+
+# ── Superuser scope ───────────────────────────────────────────────────────────
+
+def get_superuser_scope(email: str) -> tuple[bool, set[int]]:
+    """(enabled on every project, ids of the projects enabled one by one).
+
+    Read from the DB at each call (the client caches it until the next write),
+    so a change made in Admin → Users applies without signing in again.
+    Missing columns (migration not run yet) → no project."""
+    if not email:
+        return False, set()
+    try:
+        rows = (supabase.table("users")
+                .select("superuser_all_projects, superuser_project_ids")
+                .eq("email", email).limit(1).execute().data or [])
+    except Exception:
+        return False, set()
+    if not rows:
+        return False, set()
+    row = rows[0]
+    ids = {int(i) for i in (row.get("superuser_project_ids") or []) if i is not None}
+    return bool(row.get("superuser_all_projects")), ids
+
+
+def get_involved_project_ids(email: str) -> set[int]:
+    """Projects where the user owns or supervises a deliverable, task or subtask
+    (archived items included: the project is still theirs)."""
+    if not email:
+        return set()
+    rbac = rbac_or_filter(email)
+    ids: set[int] = set()
+    for table in ("deliverables", "tasks"):
+        rows = _all_rows(lambda t=table: supabase.table(t).select("project_id").or_(rbac))
+        ids.update(r["project_id"] for r in rows if r.get("project_id"))
+    sub_task_ids = {r["task_id"] for r in _all_rows(
+        lambda: supabase.table("subtasks").select("task_id").or_(rbac)) if r.get("task_id")}
+    if sub_task_ids:
+        rows = supabase.table("tasks").select("project_id").in_("id", sorted(sub_task_ids)).execute().data or []
+        ids.update(r["project_id"] for r in rows if r.get("project_id"))
+    return ids
+
+
 # ── Archive / restore a single task or subtask (Projects tree) ───────────────
 
 def set_task_archived(task_id: int, archived: bool) -> tuple[bool, str]:

@@ -26,18 +26,22 @@ class MasterStatusPayload:
     by_project: list[tuple[str, str]]  # [(project_name, markdown_block)]
 
 
-def build_master_status_report_markdown(show_archived: bool = False) -> MasterStatusPayload:
+def build_master_status_report_markdown(show_archived: bool = False,
+                                        project_ids: set[int] | None = None) -> MasterStatusPayload:
     """Build an admin-oriented Markdown report.
 
     Hierarchy:
     Project -> Deliverables -> Tasks -> Subtasks
     plus orphan tasks (no deliverable) under each project.
+    `project_ids` limits the report to those projects (None = all).
     """
     # Projects
     pq = supabase.table("projects").select("*").order("name")
     if not show_archived:
         pq = pq.eq("is_archived", False)
     projects = pq.execute().data or []
+    if project_ids is not None:
+        projects = [p for p in projects if p.get("id") in project_ids]
 
     # Deliverables
     dq = supabase.table("deliverables").select("*").order("deadline")

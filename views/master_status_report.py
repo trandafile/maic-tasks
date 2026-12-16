@@ -6,8 +6,15 @@ from utils.notifications import send_master_status_report_to_admins
 
 
 def show_master_status_report():
-    if st.session_state.get("user_role") != "admin":
-        st.error("Admins only.")
+    from utils.permissions import can_open, is_admin, scoped_project_ids
+    if not can_open("Master Status Report"):
+        st.error("Admins and superusers only.")
+        return
+    # superusers: only the projects they are enabled on (None = all)
+    project_ids = scoped_project_ids()
+    if project_ids is not None and not project_ids:
+        st.title("Master Status Report")
+        st.info("No project is enabled for you yet: ask an administrator.")
         return
 
     st.title("Master Status Report")
@@ -22,7 +29,8 @@ def show_master_status_report():
     payload = None
     if auto_generate or st.button("Generate report", type="primary", key="msr_gen"):
         try:
-            payload = build_master_status_report_markdown(show_archived=show_archived)
+            payload = build_master_status_report_markdown(
+                show_archived=show_archived, project_ids=project_ids)
         except Exception as e:
             st.error(f"Report generation error: {e}")
             return
@@ -42,14 +50,14 @@ def show_master_status_report():
     st.download_button(
         label="⬇️ Download Markdown",
         data=md_text,
-        file_name="maic_lab_status.md",
+        file_name=f"maic_lab_status_{_dt.date.today():%Y_%m_%d}.md",
         mime="text/markdown",
         key="msr_dl_md",
         use_container_width=False,
     )
 
-    # Email send
-    if st.button("✉️ Email to all admins", type="secondary", key="msr_email"):
+    # Email send (admins only: a superuser's report is a partial view)
+    if is_admin() and st.button("✉️ Email to all admins", type="secondary", key="msr_email"):
         subject = f"[MAIC LAB] Master Status Report — {_dt.date.today().isoformat()}"
         ok, sent, total = send_master_status_report_to_admins(subject=subject, body=md_text)
         if ok:

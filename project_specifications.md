@@ -40,6 +40,7 @@ deliverables, the Gantt and the effort planning: keep the two aligned
 |---|---|
 | `admin` | everything: users, projects, contracts, people, Effort Planning, Project Gantt, Master Status Report, reassignment of any item, archive/delete |
 | task manager (`users.is_task_manager`, any role) | sees every project; creates, edits, reassigns, archives and deletes any deliverable/task/subtask; imports from YAML/JSON; no admin pages; sign-off stays with the supervisor |
+| `superuser` | a `user` who also opens **People**, **Project Gantt** and **Master Status Report**, limited to the projects enabled in Admin → Users (`users.superuser_project_ids`) or to all of them (`users.superuser_all_projects`); the Gantt also lists the projects they are involved in; no Admin Panel, Contracts, Effort Planning; the Master Status Report is not e-mailed |
 | `user` | sees the projects they are involved in; edits and archives the items they own or supervise; creates tasks; fills their own time sheets |
 
 Only admins and task managers reassign owner/supervisor of tasks, subtasks
@@ -54,7 +55,7 @@ archived from Admin → Projects and restored from the Archive tab.
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `users` | `email` (PK), `name`, `role`, `is_approved`, `is_phd_student`, `scopus_id`, `fiscal_code`, `is_staff`, `annual_capacity_hours` | e-mail is the key: rename it with an UPDATE (FKs are ON UPDATE CASCADE) |
+| `users` | `email` (PK), `name`, `role` (`user`/`superuser`/`admin`), `superuser_all_projects`, `superuser_project_ids`, `is_approved`, `is_phd_student`, `scopus_id`, `fiscal_code`, `is_staff`, `annual_capacity_hours` | e-mail is the key: rename it with an UPDATE (FKs are ON UPDATE CASCADE) |
 | `projects` | `id`, `name`, `acronym`, `identifier`, `funding_agency`, `start_date`, `end_date`, `code_letter`, `cup`, `is_archived` | one letter per active project |
 | `deliverables` | `project_id`, `name`, `type`, `status`, `deadline`, `owner_email`, `supervisor_email`, `code_no`, `completion_*`, `gantt_item_id`, `is_archived` | closed only by the supervisor's sign-off |
 | `tasks` | `project_id`, `deliverable_id` (NULL = E.0), `name`, `status`, `priority`, `deadline`, `owner_email`, `supervisor_email`, `notes`, `estimate_hours`, `code_no`, `sequence_id`, `code_history`, `gantt_item_id`, `updated_at`, `is_archived` | |

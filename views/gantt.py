@@ -1,4 +1,5 @@
-"""views/gantt.py — project Gantt linked to the tasks (admin only).
+"""views/gantt.py — project Gantt linked to the tasks (admins; superusers on
+their projects).
 
 The Gantt is the plan (WPs, tasks, deliverables, milestones in dates or
 project months M1..Mn); the app's tasks are the execution. Import the Gantt
@@ -69,8 +70,9 @@ def _d(v) -> _dt.date | None:
 
 
 def show_gantt():
-    if st.session_state.get("user_role") != "admin":
-        st.error("⛔ Restricted area — administrators only.")
+    from utils.permissions import can_open, filter_projects, scoped_project_ids
+    if not can_open("Project Gantt"):
+        st.error("⛔ Restricted area — administrators and superusers only.")
         return
     st.title("🗓 Project Gantt")
     st.caption("The project timeline (WPs, tasks, deliverables, milestones) linked to the "
@@ -82,8 +84,10 @@ def show_gantt():
         return
 
     projects = [p for p in (get_projects() or []) if not p.get("is_archived")]
+    # superusers: projects they are enabled on or involved in
+    projects = filter_projects(projects, scoped_project_ids(include_involved=True))
     if not projects:
-        st.info("No active project.")
+        st.info("No active project available to you.")
         return
     counts = G.projects_with_gantt()
     projects.sort(key=lambda p: (p["id"] not in counts, (p.get("acronym") or p.get("name") or "")))

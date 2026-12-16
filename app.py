@@ -256,11 +256,9 @@ def main():
         # Paper-related pages, grouped under a "Papers" heading
         paper_pages = ["My Papers", "My Paper Drafts", "Conference Calendar", "Conference Paper Drafts"]
 
-        # Admin-only pages
-        admin_pages = []
-        if st.session_state.get('user_role') == 'admin':
-            admin_pages = ["People", "Contracts", "Effort Planning", "Project Gantt",
-                           "Admin Panel", "Master Status Report"]
+        # Admin block: every page for admins, a subset for superusers
+        from utils.permissions import admin_area_pages
+        admin_pages = admin_area_pages()
 
         current = st.session_state.get('current_page', 'Dashboard')
 

@@ -20,10 +20,11 @@ from db import (
     ENGAGEMENT_MIGRATION_SQL, LOGIN_EVENTS_MIGRATION_SQL,
     DELIVERABLE_SIGNOFF_MIGRATION_SQL, COMMENT_LEVELS_MIGRATION_SQL,
     NUMBERING_MIGRATION_SQL, GANTT_MIGRATION_SQL, EFFORT_MIGRATION_SQL,
-    TASK_MANAGER_MIGRATION_SQL,
+    TASK_MANAGER_MIGRATION_SQL, SUPERUSER_MIGRATION_SQL,
 )
 from utils.md_editor import markdown_editor
 from utils import codes as K
+from utils.permissions import ROLES
 from utils.helpers import DELIVERABLE_TAG_PALETTE, parse_deliverable_tag_styles
 
 
@@ -169,6 +170,52 @@ def _project_markdown_export(projects: list[dict]) -> str:
 
 # ─── TAB 1: Users ─────────────────────────────────────────────────────────────
 
+_ROLE_NAME = {"user": "User", "superuser": "SuperUser", "admin": "Admin"}
+_ROLE_HELP = ("SuperUser: a user who also opens People, Project Gantt and Master "
+              "Status Report, limited to the projects enabled below (Edit). "
+              "No Admin Panel, Contracts or Effort Planning.")
+
+
+def _role_text(u: dict) -> str:
+    role = u.get("role") or "user"
+    text = _ROLE_NAME.get(role, role.capitalize())
+    if role == "superuser":
+        n = len(u.get("superuser_project_ids") or [])
+        text += " · all projects" if u.get("superuser_all_projects") else f" · {n} proj."
+    if u.get("is_task_manager") and role != "admin":
+        text += " · task mgr"
+    return text
+
+
+def _superuser_scope_editor(u: dict, role: str, safe_key: str,
+                            proj_label: dict[int, str]) -> dict:
+    """Projects a superuser sees on People / Gantt / Master Status Report.
+    Returns the fields to save (empty when the columns are missing)."""
+    if "superuser_project_ids" not in u or "superuser_all_projects" not in u:
+        if role == "superuser":
+            st.info("Run the «SuperUser role» migration (Settings → Database schema) "
+                    "to choose the projects of a superuser.")
+        return {}
+    current = [int(i) for i in (u.get("superuser_project_ids") or []) if i is not None]
+    if role != "superuser":
+        return {}   # keep what is stored: switching back restores the scope
+    st.markdown("**SuperUser — project visibility**")
+    all_p = st.checkbox(
+        "Enabled on all projects (present and future)",
+        value=bool(u.get("superuser_all_projects")),
+        key=f"e_su_all_{safe_key}",
+    )
+    options = list(proj_label) + [i for i in current if i not in proj_label]
+    chosen = st.multiselect(
+        "Enabled projects", options, default=current,
+        format_func=lambda i: proj_label.get(i, f"#{i} (deleted)"),
+        key=f"e_su_proj_{safe_key}", disabled=all_p,
+        help="Master Status Report and Project Gantt show these projects only "
+             "(the Gantt also the projects where the person owns or supervises items).",
+    )
+    return {"superuser_all_projects": bool(all_p),
+            "superuser_project_ids": sorted(int(i) for i in chosen)}
+
 def _tab_users():
     st.subheader("System Users")
 
@@ -177,6 +224,17 @@ def _tab_users():
     except Exception as e:
         st.error(f"Error loading users: {e}")
         return
+    # projects a superuser can be enabled on (archived ones stay selectable:
+    # an enabled project that gets archived must not vanish from the list)
+    try:
+        all_projects = supabase.table("projects").select(
+            "id, name, acronym, code_letter, is_archived").order("name").execute().data or []
+    except Exception:
+        all_projects = []
+    proj_label = {p["id"]: (f"{p['code_letter']} · " if p.get("code_letter") else "")
+                  + (p.get("acronym") or p.get("name") or str(p["id"]))
+                  + (" (archived)" if p.get("is_archived") else "")
+                  for p in all_projects}
 
     if not users:
         st.info("No users found.")
@@ -209,12 +267,11 @@ def _tab_users():
             c1, c2, c3, c4, c5, c6, c7, c8 = st.columns([2, 2.5, 1.2, 1.2, 1.3, 1.3, 1.2, 1.2])
             c1.write(name)
             c2.write(email)
-            c3.write(role.capitalize() + (" · task mgr" if u.get("is_task_manager")
-                                           and role != "admin" else ""))
+            c3.write(_role_text(u))
             c4.write(f"{status_icon} {status_label}")
 
             with c5:
-                new_role = "user" if role == "admin" else "admin"
+                new_role = "admin" if role == "user" else "user"
                 if st.button(f"→ {new_role}", key=f"role_{safe_key}", use_container_width=True):
                     supabase.table("users").update({"role": new_role}).eq("email", email).execute()
                     st.rerun()
@@ -251,9 +308,11 @@ def _tab_users():
                         e_email = st.text_input("Email*",     value=email, key=f"e_email_{safe_key}")
                     with ef2:
                         e_role  = st.selectbox(
-                            "Role", ["user", "admin"],
-                            index=["user", "admin"].index(role) if role in ["user", "admin"] else 0,
+                            "Role", ROLES,
+                            index=ROLES.index(role) if role in ROLES else 0,
+                            format_func=_ROLE_NAME.get,
                             key=f"e_role_{safe_key}",
+                            help=_ROLE_HELP,
                         )
                         e_color = st.color_picker(
                             "Avatar Color",
@@ -271,6 +330,8 @@ def _tab_users():
                                  "Creates, edits, reassigns, archives and deletes any "
                                  "deliverable, task and subtask and can import them.",
                         )
+
+                    su_fields = _superuser_scope_editor(u, e_role, safe_key, proj_label)
 
                     st.markdown("**Publications & PhD tracking**")
                     sf1, sf2 = st.columns(2)
@@ -326,6 +387,7 @@ def _tab_users():
                                         "is_phd_student": bool(e_is_phd),
                                         "phd_start_date": e_phd_start.isoformat() if e_phd_start else None,
                                         "phd_end_date": e_phd_end.isoformat() if e_phd_end else None,
+                                        **su_fields,
                                     }
 
                                     if target_email != current_email:
@@ -399,7 +461,8 @@ def _tab_users():
         with f2:
             new_email = st.text_input("Email*")
         with f3:
-            new_role_sel = st.selectbox("Role", ["user", "admin"])
+            new_role_sel = st.selectbox("Role", ROLES, format_func=_ROLE_NAME.get,
+                                        help=_ROLE_HELP)
 
         submitted = st.form_submit_button("Add User", type="primary")
         if submitted:
@@ -1123,6 +1186,8 @@ _SCHEMA_CHECKS = [
       ("deliverables", "gantt_item_id")]),
     ("Task manager level", TASK_MANAGER_MIGRATION_SQL,
      [("users", "is_task_manager")]),
+    ("SuperUser role", SUPERUSER_MIGRATION_SQL,
+     [("users", "superuser_all_projects"), ("users", "superuser_project_ids")]),
     ("Effort planning & proposals", EFFORT_MIGRATION_SQL,
      [("proposals", "success_probability"), ("effort_plan", "hours"),
       ("users", "is_staff"), ("users", "annual_capacity_hours"),
