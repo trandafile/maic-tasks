@@ -89,3 +89,17 @@ write, so a page never shows stale data after a change made in the app. Do
 not create other clients for app data and do not put your own
 `st.cache_data` around DB reads (it would not be invalidated). For a costly
 file built from DB data use `utils.cache.cached_file`.
+
+## 2026-12-17 — Effort Planning: a save rewrote the plan without the hidden years
+
+**What went wrong.** `save_item_plan` replaces the whole plan of a project or
+proposal, but the Allocations editor and «Spread» showed only the years of
+the period: hours stored in other years (period changed later) were deleted
+at the next save. The Person list also offered every user, not the staff.
+
+**Rules.**
+- An editor whose save replaces a whole set must show (or carry over) every
+  stored row of that set: the year columns always cover the years that
+  already have hours.
+- Lists of people for planning are the staff (`users.is_staff`) plus whoever
+  already has hours on the item; everybody only while nobody is flagged.

@@ -155,13 +155,47 @@ def show_effort():
         else:
             it = st.selectbox(kind, items, format_func=label, key=f"eff_item_{kind}")
             start, end = (E.project_period(it) if kind == "Project" else E.proposal_period(it))
-            years = E.years_between(start, end) or list(range(this_year, this_year + 3))
+            # Columns: the period plus one year before (or the next three years),
+            # widened to every year that already has hours — the save rewrites
+            # the whole plan of the item, so no stored year may stay hidden.
+            period = E.years_between(start, end) or list(range(this_year, this_year + 3))
+            stored = [r["year"] for r in plan if r.get(key) == it["id"] and r.get("year")]
+            yk = f"eff_years_{kind}_{it['id']}"
+            if yk not in st.session_state:
+                st.session_state[yk] = (min(period) - 1, max(period))
+            y0, y1 = st.session_state[yk]
+            y0, y1 = min([y0] + stored), max([y1] + stored)
+            years = list(range(y0, y1 + 1))
+            b1, b2, b3, _ = st.columns([1.2, 1.2, 1, 4])
+            if b1.button(f"➕ {y0 - 1}", key=f"{yk}_prev", help="Add the year before",
+                         use_container_width=True):
+                st.session_state[yk] = (y0 - 1, y1)
+                st.rerun()
+            if b2.button(f"➕ {y1 + 1}", key=f"{yk}_next", help="Add the year after",
+                         use_container_width=True):
+                st.session_state[yk] = (y0, y1 + 1)
+                st.rerun()
+            if b3.button("↺ Reset", key=f"{yk}_reset", use_container_width=True,
+                         help="Back to the period plus one year before (years with hours stay)."):
+                st.session_state.pop(yk, None)
+                st.rerun()
             st.caption((f"Period {start:%d/%m/%Y} → {end:%d/%m/%Y}. " if start and end else
-                        "No period set: showing the next three years. ")
-                       + f"1 PM = {hpm:.2f} h.")
-            names = {u["email"]: u.get("name") or u["email"] for u in users}
-            by_name = {v: k for k, v in names.items()}
+                        "No period set: next three years. ")
+                       + f"1 PM = {hpm:.2f} h. Add the columns before typing: "
+                         "adding one clears the unsaved edits.")
             mx = E.item_matrix(plan, key, it["id"], years)
+            # People: the staff («👥 Staff & capacity») plus whoever already has
+            # hours here; everybody when nobody is flagged as staff yet.
+            staff = [u for u in users if u.get("is_staff")]
+            pool = (staff + [u for u in users if u["email"] in mx and not u.get("is_staff")]
+                    if staff else users)
+            if not staff:
+                st.info("Nobody is flagged as staff yet: everybody is listed. Tick the staff "
+                        "in «👥 Staff & capacity».")
+            names = {u["email"]: u.get("name") or u["email"] for u in pool}
+            for e in mx:
+                names.setdefault(e, e)
+            by_name = {v: k for k, v in names.items()}
             df = pd.DataFrame([{"Person": names.get(e, e), **{str(y): v.get(y, 0.0) for y in years}}
                                for e, v in sorted(mx.items(), key=lambda kv: names.get(kv[0], kv[0]))]
                               or [], columns=["Person"] + [str(y) for y in years])
@@ -171,7 +205,7 @@ def show_effort():
                     options=sorted(names.values()), required=True),
                     **{str(y): st.column_config.NumberColumn(f"{y} (h)", min_value=0, step=10)
                        for y in years}},
-                key=f"eff_ed_{kind}_{it['id']}")
+                key=f"eff_ed_{kind}_{it['id']}_{y0}_{y1}")
             tot_h = float(ed[[str(y) for y in years]].fillna(0).to_numpy().sum()) if len(ed) else 0.0
             st.caption(f"Total: **{tot_h:,.0f} h** = **{E.pm(tot_h, hpm):.1f} PM**")
             dup = ed["Person"].dropna().duplicated().any() if len(ed) else False
@@ -202,7 +236,7 @@ def show_effort():
                             per_year = E.spread(hours, start, end)
                             em = by_name[who]
                             matrix = {e: {y: h for y, h in v.items()} for e, v in
-                                      E.item_matrix(plan, key, it["id"], E.years_between(start, end)).items()}
+                                      E.item_matrix(plan, key, it["id"], years).items()}
                             matrix[em] = per_year
                             ok, msg = D.save_item_plan(key, it["id"], E.matrix_to_rows(
                                 matrix, key, it["id"], by=st.session_state.get("user_email")))
