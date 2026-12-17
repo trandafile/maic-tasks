@@ -364,8 +364,9 @@ def show_effort():
 
     # ── Planned vs reported ──────────────────────────────────────────────────
     with t_actual:
-        st.caption("Hours planned on each running project against the hours reported in the "
-                   "monthly time sheets (activities imputable to the project).")
+        st.caption("Hours planned on each running project against the hours reported: the "
+                   "monthly time sheets (activities imputable to the project) plus the yearly "
+                   "totals typed in «Manual h» — for the staff, who fill no time sheet here.")
         yr = st.selectbox("Year", list(range(this_year - 3, this_year + 1))[::-1])
         ts, acts = D.get_timesheets_for_projects([p["id"] for p in projects])
         actual = E.actual_hours_by_year(ts, acts)
@@ -374,19 +375,59 @@ def show_effort():
         keys = {(r["user_email"], r["project_id"]) for r in plan
                 if r.get("project_id") and r.get("year") == yr}
         keys |= {(u, p) for (u, p, y) in actual if y == yr}
-        rows = []
+        manual_rows = D.get_reported_manual()
+        manual = {(r["user_email"], r["project_id"]): float(r.get("hours") or 0)
+                  for r in (manual_rows or []) if r.get("year") == yr}
+        keys |= set(manual)
+        rows, row_keys = [], []
         for u, p in sorted(keys, key=lambda k: (plabel.get(k[1], ""), names.get(k[0], k[0]))):
             if p not in plabel:
                 continue
             planned = sum(float(r["hours"] or 0) for r in plan if r.get("project_id") == p
                           and r["user_email"] == u and r.get("year") == yr)
-            done = actual.get((u, p, yr), 0.0)
+            sheet = actual.get((u, p, yr), 0.0)
+            man = manual.get((u, p))
+            done = sheet + (man or 0.0)
             rows.append({"Project": plabel[p], "Person": names.get(u, u),
-                         "Planned h": round(planned, 1), "Reported h": round(done, 1),
+                         "Planned h": round(planned, 1), "Time sheets h": round(sheet, 1),
+                         "Manual h": man, "Reported h": round(done, 1),
                          "Reported / planned": (done / planned) if planned else None})
+            row_keys.append((u, p))
+        if manual_rows is None:
+            st.warning("Hours typed by hand need a new table: run the «Reported hours by hand "
+                       "(staff)» migration (Admin Panel → Settings → Database schema).")
         if not rows:
-            st.info("Nothing planned or reported on running projects in this year.")
+            st.info("Nothing planned or reported on running projects in this year: "
+                    "plan the hours in «✏️ Allocations» first.")
         else:
-            st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True,
-                         column_config={"Reported / planned": st.column_config.ProgressColumn(
-                             format="percent", min_value=0, max_value=1.5)})
+            df = pd.DataFrame(rows)
+            ed = st.data_editor(
+                df, hide_index=True, use_container_width=True,
+                disabled=[c for c in df.columns if c != "Manual h"] if manual_rows is not None
+                else list(df.columns),
+                column_config={
+                    "Manual h": st.column_config.NumberColumn(
+                        "Manual h ✏️", min_value=0, step=10,
+                        help="Yearly total reported for this person on this project "
+                             "(staff without time sheets). Empty = none."),
+                    "Reported h": st.column_config.NumberColumn(
+                        help="Time sheets + manual (updated after saving)."),
+                    "Reported / planned": st.column_config.ProgressColumn(
+                        format="percent", min_value=0, max_value=1.5)},
+                key=f"eff_actual_{yr}")
+            if manual_rows is not None and st.button("💾 Save reported hours", type="primary",
+                                                     key=f"eff_actual_save_{yr}"):
+                changes = []
+                for (u, p), new, old in zip(row_keys, ed["Manual h"], df["Manual h"]):
+                    new = None if new is None or new != new else float(new)
+                    old = None if old is None or old != old else float(old)
+                    if new != old:
+                        changes.append((u, p, new))
+                if not changes:
+                    st.info("Nothing changed.")
+                else:
+                    ok, msg = D.save_reported_manual(yr, changes,
+                                                     by=st.session_state.get("user_email"))
+                    (st.success if ok else st.error)(msg)
+                    if ok:
+                        st.rerun()

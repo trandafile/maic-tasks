@@ -20,7 +20,7 @@ from db import (
     ENGAGEMENT_MIGRATION_SQL, LOGIN_EVENTS_MIGRATION_SQL,
     DELIVERABLE_SIGNOFF_MIGRATION_SQL, COMMENT_LEVELS_MIGRATION_SQL,
     NUMBERING_MIGRATION_SQL, GANTT_MIGRATION_SQL, EFFORT_MIGRATION_SQL,
-    TASK_MANAGER_MIGRATION_SQL, SUPERUSER_MIGRATION_SQL,
+    TASK_MANAGER_MIGRATION_SQL, SUPERUSER_MIGRATION_SQL, EFFORT_REPORTED_MIGRATION_SQL,
 )
 from utils.md_editor import markdown_editor
 from utils import codes as K
@@ -1186,6 +1186,8 @@ _SCHEMA_CHECKS = [
       ("deliverables", "gantt_item_id")]),
     ("Task manager level", TASK_MANAGER_MIGRATION_SQL,
      [("users", "is_task_manager")]),
+    ("Reported hours by hand (staff)", EFFORT_REPORTED_MIGRATION_SQL,
+     [("effort_reported", "hours")]),
     ("SuperUser role", SUPERUSER_MIGRATION_SQL,
      [("users", "superuser_all_projects"), ("users", "superuser_project_ids")]),
     ("Effort planning & proposals", EFFORT_MIGRATION_SQL,

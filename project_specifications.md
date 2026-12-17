@@ -69,6 +69,7 @@ archived from Admin → Projects and restored from the Archive tab.
 | `gantt_items` | `project_id`, `parent_id`, `code`, `name`, `kind` (`wp`/`task`/`deliverable`/`milestone`), `start_date`, `end_date`, `start_month`, `end_month`, `lead` | unique `(project_id, code)` |
 | `proposals` | `name`, `acronym`, `programme`, `role`, `status`, `success_probability`, `expected_start`, `duration_months`, `budget_eur`, `project_id` | |
 | `effort_plan` | `user_email`, `project_id` XOR `proposal_id`, `year`, `hours` | one row per person/item/year |
+| `effort_reported` | `user_email`, `project_id`, `year`, `hours` (PK user/project/year) | yearly hours reported by hand for the staff (no time sheet); «Planned vs reported» = time sheets + these |
 | `settings` | thresholds, deliverable types/tags, SMTP, `hours_per_pm` | single row `id = 1` |
 | `login_events` | `email`, `at` | engagement report |
 

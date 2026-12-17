@@ -3280,6 +3280,23 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS is_task_manager BOOLEAN DEFAULT FALSE
 """
 
 
+EFFORT_REPORTED_MIGRATION_SQL = """\
+-- Run once in Supabase SQL Editor -> hours reported by hand (yearly totals),
+-- for the staff who fill no monthly time sheet in the app. Effort Planning ->
+-- «Planned vs reported» adds them to the time-sheet hours.
+CREATE TABLE IF NOT EXISTS effort_reported (
+    user_email TEXT NOT NULL REFERENCES users(email) ON UPDATE CASCADE ON DELETE CASCADE,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    year INTEGER NOT NULL CHECK (year BETWEEN 2000 AND 2100),
+    hours NUMERIC NOT NULL DEFAULT 0 CHECK (hours >= 0),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_by_email TEXT,
+    PRIMARY KEY (user_email, project_id, year)
+);
+ALTER TABLE effort_reported DISABLE ROW LEVEL SECURITY;
+"""
+
+
 SUPERUSER_MIGRATION_SQL = """\
 -- Run once in Supabase SQL Editor -> role «superuser»: People, Project Gantt
 -- and Master Status Report limited to the projects they are enabled on

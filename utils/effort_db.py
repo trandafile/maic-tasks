@@ -105,6 +105,44 @@ def update_people(changes: list[tuple[str, dict]]) -> int:
     return n
 
 
+def get_reported_manual() -> list[dict] | None:
+    """Yearly reported hours entered by hand; None when the table is missing."""
+    try:
+        return _all_keyed("effort_reported")
+    except Exception:
+        return None
+
+
+def _all_keyed(table: str) -> list[dict]:
+    out, start = [], 0
+    while True:
+        chunk = (supabase.table(table).select("*").order("user_email").order("project_id")
+                 .order("year").range(start, start + 999).execute().data or [])
+        out += chunk
+        if len(chunk) < 1000:
+            return out
+        start += 1000
+
+
+def save_reported_manual(year: int, changes: list[tuple[str, int, float | None]],
+                         by: str | None = None) -> tuple[bool, str]:
+    """[(email, project_id, hours)] for one year: hours > 0 are written, empty
+    or zero removes the row."""
+    try:
+        for email, pid, hours in changes:
+            if hours:
+                supabase.table("effort_reported").upsert(
+                    {"user_email": email, "project_id": pid, "year": int(year),
+                     "hours": float(hours), "updated_by_email": by},
+                    on_conflict="user_email,project_id,year").execute()
+            else:
+                (supabase.table("effort_reported").delete().eq("user_email", email)
+                 .eq("project_id", pid).eq("year", int(year)).execute())
+    except Exception as exc:
+        return False, str(exc)
+    return True, f"{len(changes)} row(s) saved."
+
+
 def get_timesheets_for_projects(project_ids: list[int]) -> tuple[list[dict], list[dict]]:
     """(timesheets, activities) of the given projects, for planned-vs-reported."""
     if not project_ids:
