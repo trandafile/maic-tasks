@@ -215,3 +215,78 @@ def actual_hours_by_year(timesheets: list[dict], activities: list[dict]) -> dict
                     pass
         out[(t["user_email"], t["project_id"], int(t["year"]))] += tot
     return dict(out)
+
+
+def free_level(free: float, capacity: float) -> str:
+    """'over' (< 0) | 'tight' (< 15 % of capacity) | 'partial' (< 50 %) | 'free'."""
+    if free < 0:
+        return "over"
+    if not capacity or free < 0.15 * capacity:
+        return "tight"
+    if free < 0.5 * capacity:
+        return "partial"
+    return "free"
+
+
+def allocation_grid(rows: list[dict], users: list[dict], projects: list[dict],
+                    proposals: list[dict], years: list[int],
+                    include_proposals: bool = False) -> tuple[list[tuple], list[dict]]:
+    """Load per person, grouped by year and by the items active that year.
+
+    Returns (columns, table):
+      columns  [(year, kind, item_id)] in display order, kind 'project' |
+               'proposal' | 'free'; one 'free' column closes every year
+      table    one dict per user: {"email", "name", "capacity",
+               (year, kind, id): hours, (year, 'free', None): free hours}
+
+    A project is active in a year when its period covers it or it has hours
+    that year. Granted proposals are committed: always shown. Open proposals
+    only with `include_proposals`, at their RAW hours (an allocation, not an
+    expectation). Free = capacity − everything shown that year.
+    """
+    pmap = {p["id"]: p for p in proposals}
+    hours: dict = defaultdict(float)      # (email, year, kind, id) -> h
+    used: set = set()                     # (year, kind, id) with hours
+    for r in rows:
+        y = r.get("year")
+        if y not in years:
+            continue
+        k = kind_of(r, pmap)
+        if k is None or (k == "planned" and not include_proposals):
+            continue
+        kind, iid = (("project", r["project_id"]) if r.get("project_id")
+                     else ("proposal", r.get("proposal_id")))
+        hours[(r["user_email"], y, kind, iid)] += float(r.get("hours") or 0)
+        used.add((y, kind, iid))
+
+    def _active(y: int, kind: str, item: dict) -> bool:
+        if (y, kind, item["id"]) in used:
+            return True
+        if kind == "project":
+            s, e = project_period(item)
+        else:
+            if kind_of({"proposal_id": item["id"]}, pmap) is None:
+                return False
+            if (item.get("status") or "") in OPEN and not include_proposals:
+                return False
+            s, e = proposal_period(item)
+        return y in years_between(s, e)
+
+    columns: list[tuple] = []
+    for y in years:
+        columns += [(y, "project", p["id"]) for p in projects if _active(y, "project", p)]
+        columns += [(y, "proposal", p["id"]) for p in proposals if _active(y, "proposal", p)]
+        columns.append((y, "free", None))
+
+    table = []
+    for u in users:
+        cap = capacity_of(u)
+        row = {"email": u["email"], "name": u.get("name") or u["email"], "capacity": cap}
+        for y, kind, iid in columns:
+            if kind != "free":
+                row[(y, kind, iid)] = round(hours.get((u["email"], y, kind, iid), 0.0), 1)
+        for y in years:
+            tot = sum(row[c] for c in columns if c[0] == y and c[1] != "free")
+            row[(y, "free", None)] = round(cap - tot, 1)
+        table.append(row)
+    return columns, table

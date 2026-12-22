@@ -74,3 +74,30 @@ def test_pm_and_actuals():
            "grid": {"1": {"3": 4, "4": 4}, "2": {"3": 2}}}]
     acts = [{"id": 1, "counts_to_project": True}, {"id": 2, "counts_to_project": False}]
     assert actual_hours_by_year(ts, acts) == {("a@unical.it", 7, 2026): 8.0}
+
+
+def test_allocation_grid_groups_projects_by_year_and_free_hours():
+    from utils.effort import allocation_grid, free_level
+    projects = [
+        {"id": 10, "start_date": "2026-01-01", "end_date": "2026-12-31"},
+        {"id": 11, "start_date": "2027-01-01", "end_date": "2028-12-31"},
+    ]
+    rows = [
+        {"user_email": "a@unical.it", "project_id": 10, "proposal_id": None, "year": 2026, "hours": 400},
+        {"user_email": "a@unical.it", "project_id": 11, "proposal_id": None, "year": 2027, "hours": 900},
+        {"user_email": "a@unical.it", "project_id": None, "proposal_id": 1, "year": 2027, "hours": 300},
+        {"user_email": "b@unical.it", "project_id": None, "proposal_id": 3, "year": 2026, "hours": 100},
+    ]
+    props = [dict(p, expected_start="2027-01-01", duration_months=12) for p in PROPOSALS]
+    cols, table = allocation_grid(rows, USERS, projects, props, [2026, 2027])
+    assert cols == [(2026, "project", 10), (2026, "proposal", 3), (2026, "free", None),
+                    (2027, "project", 11), (2027, "proposal", 3), (2027, "free", None)]
+    anna = table[0]
+    assert anna[(2026, "free", None)] == 600 and anna[(2027, "free", None)] == 100
+    assert table[1][(2026, "free", None)] == 1400        # granted proposal counts
+    cols, table = allocation_grid(rows, USERS, projects, props, [2026, 2027],
+                                  include_proposals=True)
+    assert (2027, "proposal", 1) in cols and (2027, "proposal", 2) not in cols
+    assert table[0][(2027, "free", None)] == -200
+    assert free_level(-1, 1000) == "over" and free_level(100, 1000) == "tight"
+    assert free_level(400, 1000) == "partial" and free_level(600, 1000) == "free"

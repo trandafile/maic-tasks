@@ -39,6 +39,67 @@ def _prop_label(p: dict) -> str:
     return f"📝 {p.get('acronym') or p.get('name')} ({p.get('status')}, {p.get('success_probability') or 0}%)"
 
 
+_FREE_BG = {"over": "#F5B7B1", "tight": "#FAD7A0", "partial": "#FCF3CF", "free": "#D5F5E3"}
+
+
+def _allocation_overview(users, projects, proposals, plan, this_year) -> None:
+    """People in rows; per year, the active projects (and proposals) as
+    columns, then the free hours of that year coloured by how much is left."""
+    c1, c2, c3 = st.columns([2, 1, 1])
+    y0, y1 = c1.select_slider("Years", options=list(range(this_year - 3, this_year + 9)),
+                              value=(this_year - 1, this_year + 3), key="eff_ov_years")
+    with_props = c2.toggle("Show proposals", value=False, key="eff_ov_props",
+                           help="Open proposals as columns, at their full planned hours, "
+                                "and subtracted from the free hours. Granted proposals "
+                                "are always shown.")
+    staff_only = c3.toggle("Staff only", value=True, key="eff_ov_staff")
+    people = [u for u in users if u.get("is_staff")] if staff_only else users
+    if not people:
+        st.info("Nobody is flagged as staff yet: tick them in «👥 Staff & capacity», "
+                "or turn off «Staff only».")
+        return
+    people = sorted(people, key=lambda u: (u.get("name") or u["email"]).lower())
+    years = list(range(y0, y1 + 1))
+    columns, table = E.allocation_grid(plan, people, projects, proposals, years,
+                                       include_proposals=with_props)
+    plabel = {p["id"]: _proj_label(p) for p in projects}
+    rlabel = {p["id"]: "📝 " + (p.get("acronym") or p.get("name") or str(p["id"]))
+              for p in proposals}
+
+    def _head(c):
+        y, kind, iid = c
+        if kind == "free":
+            return (str(y), "Free h")
+        return (str(y), (plabel if kind == "project" else rlabel).get(iid, f"#{iid}"))
+
+    df = pd.DataFrame([[r[c] for c in columns] for r in table],
+                      index=pd.Index([r["name"] for r in table]),
+                      columns=pd.MultiIndex.from_tuples([_head(c) for c in columns],
+                                                        names=["", "Person"]))
+    colours = pd.DataFrame("", index=df.index, columns=df.columns)
+    for i, r in enumerate(table):
+        for j, c in enumerate(columns):
+            if c[1] == "free":
+                colours.iat[i, j] = (f"background-color:{_FREE_BG[E.free_level(r[c], r['capacity'])]};"
+                                     "font-weight:600;border-left:2px solid #1F2A36")
+    styler = (df.style
+              .format(lambda v: "" if not v else f"{v:,.0f}".replace(",", "."))
+              .apply(lambda _: colours, axis=None)
+              .set_table_styles([
+                  {"selector": "", "props": "border-collapse:collapse;font-size:0.85rem"},
+                  {"selector": "th, td", "props": "border:1px solid #E1E4E8;padding:4px 8px"},
+                  {"selector": "thead tr:first-child th",
+                   "props": "text-align:center;background:#1A3E8B;color:white;font-size:0.95rem"},
+                  {"selector": "thead tr:nth-child(2) th",
+                   "props": "background:#F4F6F8;font-weight:600;white-space:nowrap"},
+                  {"selector": "td", "props": "text-align:right"},
+                  {"selector": "tbody th", "props": "text-align:left;white-space:nowrap"}]))
+    st.markdown(f"<div style='overflow-x:auto'>{styler.to_html()}</div>",
+                unsafe_allow_html=True)
+    st.caption("Hours per year. Free h = capacity − hours shown that year: "
+               "🟩 50% or more free · 🟨 15–50% · 🟧 under 15% · 🟥 over-booked.")
+
+
 def show_effort():
     if st.session_state.get("user_role") != "admin":
         st.error("⛔ Restricted area — administrators only.")
@@ -83,8 +144,11 @@ def show_effort():
             plan_col = "planned_weighted" if weighted else "planned"
             s["Load"] = s[load_col]
             s["label"] = s["Load"].map(lambda x: "" if x is None or x != x else f"{x * 100:.0f}%")
+            year_axis = alt.X("year:O", title=None,
+                              axis=alt.Axis(orient="top", labelAngle=0, labelFontSize=13,
+                                            labelFontWeight="bold", ticks=False, domain=False))
             heat = alt.Chart(s).mark_rect(stroke="white").encode(
-                x=alt.X("year:O", title=None),
+                x=year_axis,
                 y=alt.Y("name:N", title=None, sort=sorted(s["name"].unique())),
                 color=alt.Color("Load:Q", title="Load",
                                 scale=alt.Scale(domain=[0, 0.5, 0.85, 1.0, 1.3],
@@ -97,7 +161,7 @@ def show_effort():
                          alt.Tooltip("capacity:Q", title="Capacity h"),
                          alt.Tooltip("Load:Q", format=".0%")])
             text = alt.Chart(s).mark_text(fontSize=12).encode(
-                x="year:O", y=alt.Y("name:N", sort=sorted(s["name"].unique())), text="label:N",
+                x=year_axis, y=alt.Y("name:N", sort=sorted(s["name"].unique())), text="label:N",
                 color=alt.condition("datum.Load > 0.85", alt.value("white"), alt.value("#1F2A36")))
             st.altair_chart((heat + text).properties(height=max(160, 34 * len(people))),
                             use_container_width=True)
@@ -143,6 +207,8 @@ def show_effort():
 
     # ── Allocations ──────────────────────────────────────────────────────────
     with t_alloc:
+        with st.expander("📊 Overview — load per person, year and project", expanded=True):
+            _allocation_overview(users, projects, proposals, plan, this_year)
         kind = st.radio("Plan", ["Project", "Proposal"], horizontal=True)
         if kind == "Project":
             items, key, label = projects, "project_id", _proj_label
