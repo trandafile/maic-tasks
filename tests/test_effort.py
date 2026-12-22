@@ -90,14 +90,22 @@ def test_allocation_grid_groups_projects_by_year_and_free_hours():
     ]
     props = [dict(p, expected_start="2027-01-01", duration_months=12) for p in PROPOSALS]
     cols, table = allocation_grid(rows, USERS, projects, props, [2026, 2027])
+    # only items with planned hours that year
     assert cols == [(2026, "project", 10), (2026, "proposal", 3), (2026, "free", None),
-                    (2027, "project", 11), (2027, "proposal", 3), (2027, "free", None)]
+                    (2027, "project", 11), (2027, "free", None)]
     anna = table[0]
     assert anna[(2026, "free", None)] == 600 and anna[(2027, "free", None)] == 100
     assert table[1][(2026, "free", None)] == 1400        # granted proposal counts
     cols, table = allocation_grid(rows, USERS, projects, props, [2026, 2027],
                                   include_proposals=True)
     assert (2027, "proposal", 1) in cols and (2027, "proposal", 2) not in cols
+    # a project active by period but with no hours gets no column
+    cols, _ = allocation_grid(rows, USERS, projects + [{"id": 12, "start_date": "2026-01-01",
+                              "end_date": "2027-12-31"}], props, [2026, 2027])
+    assert all(c[2] != 12 for c in cols)
+    # hours of people not shown (non-staff) do not open a column
+    cols, _ = allocation_grid(rows, USERS[1:], projects, props, [2026, 2027])
+    assert cols == [(2026, "proposal", 3), (2026, "free", None), (2027, "free", None)]
     assert table[0][(2027, "free", None)] == -200
     assert free_level(-1, 1000) == "over" and free_level(100, 1000) == "tight"
     assert free_level(400, 1000) == "partial" and free_level(600, 1000) == "free"

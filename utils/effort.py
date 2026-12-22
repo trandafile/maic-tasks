@@ -239,11 +239,12 @@ def allocation_grid(rows: list[dict], users: list[dict], projects: list[dict],
       table    one dict per user: {"email", "name", "capacity",
                (year, kind, id): hours, (year, 'free', None): free hours}
 
-    A project is active in a year when its period covers it or it has hours
-    that year. Granted proposals are committed: always shown. Open proposals
+    Only the items with planned hours that year for the people shown get a
+    column. Granted proposals are committed: always counted. Open proposals
     only with `include_proposals`, at their RAW hours (an allocation, not an
     expectation). Free = capacity − everything shown that year.
     """
+    emails = {u["email"] for u in users}
     pmap = {p["id"]: p for p in proposals}
     hours: dict = defaultdict(float)      # (email, year, kind, id) -> h
     used: set = set()                     # (year, kind, id) with hours
@@ -254,28 +255,18 @@ def allocation_grid(rows: list[dict], users: list[dict], projects: list[dict],
         k = kind_of(r, pmap)
         if k is None or (k == "planned" and not include_proposals):
             continue
+        if r.get("user_email") not in emails or not float(r.get("hours") or 0):
+            continue
         kind, iid = (("project", r["project_id"]) if r.get("project_id")
                      else ("proposal", r.get("proposal_id")))
         hours[(r["user_email"], y, kind, iid)] += float(r.get("hours") or 0)
         used.add((y, kind, iid))
 
-    def _active(y: int, kind: str, item: dict) -> bool:
-        if (y, kind, item["id"]) in used:
-            return True
-        if kind == "project":
-            s, e = project_period(item)
-        else:
-            if kind_of({"proposal_id": item["id"]}, pmap) is None:
-                return False
-            if (item.get("status") or "") in OPEN and not include_proposals:
-                return False
-            s, e = proposal_period(item)
-        return y in years_between(s, e)
-
     columns: list[tuple] = []
     for y in years:
-        columns += [(y, "project", p["id"]) for p in projects if _active(y, "project", p)]
-        columns += [(y, "proposal", p["id"]) for p in proposals if _active(y, "proposal", p)]
+        columns += [(y, "project", p["id"]) for p in projects if (y, "project", p["id"]) in used]
+        columns += [(y, "proposal", p["id"]) for p in proposals
+                    if (y, "proposal", p["id"]) in used]
         columns.append((y, "free", None))
 
     table = []
