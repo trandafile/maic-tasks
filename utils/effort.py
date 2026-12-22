@@ -29,6 +29,8 @@ OPEN = ("In preparation", "Submitted")
 DEAD = ("Rejected", "Withdrawn")
 DEFAULT_CAPACITY = 1500          # hours/year available for projects (editable per person)
 DEFAULT_HOURS_PER_PM = 1720 / 12  # EU standard productive hours
+MAX_HOURS = 8784                 # one cell = one person, one year
+FREE_TIGHT, FREE_PARTIAL = 0.15, 0.5   # shares of the capacity, see free_level
 
 
 def _date(v) -> _dt.date | None:
@@ -165,31 +167,51 @@ def summary(rows: list[dict], users: list[dict], proposals: list[dict],
     return out
 
 
-def item_matrix(rows: list[dict], key: str, item_id, years: list[int]) -> dict[str, dict[int, float]]:
-    """{user_email: {year: hours}} of one project (key='project_id') or
-    proposal (key='proposal_id')."""
-    out: dict[str, dict[int, float]] = defaultdict(dict)
-    for r in rows:
-        if r.get(key) == item_id and r.get("year") in years:
-            out[r["user_email"]][r["year"]] = float(r.get("hours") or 0)
-    return dict(out)
+def column_id(column: tuple) -> str:
+    """(2027, 'project', 5) → '2027:project:5' (see parse_changes)."""
+    return ":".join("" if x is None else str(x) for x in column)
 
 
-def matrix_to_rows(matrix: dict[str, dict[int, float]], key: str, item_id,
-                   by: str | None = None) -> list[dict]:
-    """Back to effort_plan rows (zero hours are dropped)."""
-    rows = []
-    for email, per_year in matrix.items():
-        for y, h in per_year.items():
-            try:
-                h = float(h or 0)
-            except (TypeError, ValueError):
-                h = 0.0
-            if h != h or h <= 0:  # NaN or empty
-                continue
-            rows.append({"user_email": email, key: item_id, "year": int(y),
-                         "hours": round(h, 1), "updated_by_email": by})
-    return rows
+def parse_changes(changes: list[dict], emails: set[str], items: set[tuple]) -> list[tuple]:
+    """Edits from the browser → [(email, kind, item_id, year, hours)].
+
+    Raises ValueError on anything that is not an hours value of a known person
+    on a known (kind, item_id): nothing is saved then."""
+    out = []
+    for c in changes:
+        try:
+            year, kind, iid = str(c["column"]).split(":")
+            year, iid, h = int(year), int(iid), float(c["hours"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"Unreadable change: {c}") from None
+        if c.get("email") not in emails or (kind, iid) not in items:
+            raise ValueError("A person or an item is no longer available: reload the page.")
+        if not 0 <= h <= MAX_HOURS:      # False for NaN too
+            raise ValueError(f"Hours must be between 0 and {MAX_HOURS}.")
+        out.append((c["email"], kind, iid, year, round(h, 1)))
+    return out
+
+
+def cell_operations(rows: list[dict], cells: list[tuple]) -> tuple[list, list, list]:
+    """What to write in effort_plan for [(email, kind, item_id, year, hours)]:
+    (ids to delete, [(id, hours)] to update, rows to insert). Only the given
+    cells are touched; zero hours remove the row."""
+    have = {(r["user_email"], r.get("project_id"), r.get("proposal_id"), r["year"]): r
+            for r in rows}
+    delete, update, insert = [], [], []
+    for email, kind, iid, year, hours in cells:
+        pid, rid = (iid, None) if kind == "project" else (None, iid)
+        old = have.get((email, pid, rid, year))
+        if not hours:
+            if old:
+                delete.append(old["id"])
+        elif old:
+            if float(old.get("hours") or 0) != hours:
+                update.append((old["id"], hours))
+        else:
+            insert.append({"user_email": email, "project_id": pid, "proposal_id": rid,
+                           "year": year, "hours": hours})
+    return delete, update, insert
 
 
 def pm(hours: float | None, hours_per_pm: float | None = None) -> float:
@@ -221,16 +243,18 @@ def free_level(free: float, capacity: float) -> str:
     """'over' (< 0) | 'tight' (< 15 % of capacity) | 'partial' (< 50 %) | 'free'."""
     if free < 0:
         return "over"
-    if not capacity or free < 0.15 * capacity:
+    if not capacity or free < FREE_TIGHT * capacity:
         return "tight"
-    if free < 0.5 * capacity:
+    if free < FREE_PARTIAL * capacity:
         return "partial"
     return "free"
 
 
 def allocation_grid(rows: list[dict], users: list[dict], projects: list[dict],
                     proposals: list[dict], years: list[int],
-                    include_proposals: bool = False) -> tuple[list[tuple], list[dict]]:
+                    include_proposals: bool = False,
+                    opened: dict[tuple, tuple[int, int]] | None = None,
+                    ) -> tuple[list[tuple], list[dict]]:
     """Load per person, grouped by year and by the items active that year.
 
     Returns (columns, table):
@@ -243,6 +267,9 @@ def allocation_grid(rows: list[dict], users: list[dict], projects: list[dict],
     column. Granted proposals are committed: always counted. Open proposals
     only with `include_proposals`, at their RAW hours (an allocation, not an
     expectation). Free = capacity − everything shown that year.
+
+    `opened` {(kind, item_id): (first year, last year)} adds the columns the
+    user opened to plan an item that has no hours yet.
     """
     emails = {u["email"] for u in users}
     pmap = {p["id"]: p for p in proposals}
@@ -261,6 +288,12 @@ def allocation_grid(rows: list[dict], users: list[dict], projects: list[dict],
                      else ("proposal", r.get("proposal_id")))
         hours[(r["user_email"], y, kind, iid)] += float(r.get("hours") or 0)
         used.add((y, kind, iid))
+    for (kind, iid), (y0, y1) in (opened or {}).items():
+        if kind == "proposal":
+            k = kind_of({"proposal_id": iid}, pmap)
+            if k is None or (k == "planned" and not include_proposals):
+                continue
+        used.update((y, kind, iid) for y in years if y0 <= y <= y1)
 
     columns: list[tuple] = []
     for y in years:

@@ -103,3 +103,20 @@ at the next save. The Person list also offered every user, not the staff.
   already have hours.
 - Lists of people for planning are the staff (`users.is_staff`) plus whoever
   already has hours on the item; everybody only while nobody is flagged.
+
+## 2026-12-22 — Editable effort grid: component reloaded by a message above it
+
+**What went wrong.** The «saved» message was drawn above the grid only when
+there was one. Every time it appeared or went away the grid changed position
+in the page tree, Streamlit reloaded its iframe, and unsaved edits (at times
+the next save too) were lost. A `select_slider` without `value` is also not a
+range, even when the session state holds a tuple.
+
+**Rules.**
+- Above a custom component keep the number of elements constant: put optional
+  messages in an `st.container()` that is always created.
+- Test a component with several saves in a row in a real browser, not only
+  with AppTest (which does not run it).
+- `st.data_editor` flattens two-level headers: grouped columns that must be
+  editable need a component.
+- To change a range slider from code, pass `value` and a new `key`.

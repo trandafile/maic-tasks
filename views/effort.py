@@ -17,6 +17,7 @@ import streamlit as st
 from db import EFFORT_MIGRATION_SQL, get_projects, get_settings, get_users
 from utils import effort as E
 from utils import effort_db as D
+from utils.effort_grid import effort_grid
 
 
 def _d(v):
@@ -39,16 +40,60 @@ def _prop_label(p: dict) -> str:
     return f"📝 {p.get('acronym') or p.get('name')} ({p.get('status')}, {p.get('success_probability') or 0}%)"
 
 
-_FREE_BG = {"over": "#F5B7B1", "tight": "#FAD7A0", "partial": "#FCF3CF", "free": "#D5F5E3"}
+_PROPOSAL_ROLES = ["Coordinator", "Partner", "Third party"]
 
 
-def _allocation_overview(users, projects, proposals, plan, this_year) -> None:
-    """People in rows; per year, the active projects (and proposals) as
-    columns, then the free hours of that year coloured by how much is left."""
+# ── Allocations tab ───────────────────────────────────────────────────────────
+
+def _item_label(kind: str, item: dict) -> str:
+    return _proj_label(item) if kind == "project" else _prop_label(item)
+
+
+def _open_columns(kind: str, item_id: int, y0: int, y1: int) -> None:
+    """Show the columns of an item from the next run on, when the widgets it
+    changes (years, «Show proposals», item) can still be set."""
+    st.session_state["_eff_open_next"] = (kind, item_id, y0, y1)
+
+
+def _apply_open_columns() -> None:
+    req = st.session_state.pop("_eff_open_next", None)
+    if not req:
+        return
+    kind, item_id, y0, y1 = req
+    st.session_state.setdefault("_eff_opened", {})[(kind, item_id)] = (y0, y1)
+    s0, s1 = st.session_state["_eff_years"]
+    if y0 < s0 or y1 > s1:
+        st.session_state["_eff_years"] = (min(s0, y0), max(s1, y1))
+        st.session_state["_eff_years_start"] = st.session_state["_eff_years"]
+        st.session_state["_eff_years_n"] = st.session_state.get("_eff_years_n", 0) + 1
+    if kind == "proposal":
+        st.session_state["eff_ov_props"] = True
+    st.session_state["eff_pick"] = (kind, item_id)
+
+
+def _allocation_grid(users, projects, proposals, plan, hpm, this_year) -> None:
+    """People in rows; per year, the projects (and proposals) with hours or
+    just opened as editable columns, then the free hours of that year."""
+    st.session_state.setdefault("_eff_years_start", (this_year - 1, this_year + 3))
+    st.session_state.setdefault("_eff_years", st.session_state["_eff_years_start"])
+    st.session_state.setdefault("eff_ov_props", False)
+    _apply_open_columns()
+    # Always there, even empty: an element appearing above the grid moves it in
+    # the page tree and Streamlit reloads it, losing the unsaved edits.
+    flash_slot = st.container()
+    flash = st.session_state.pop("_eff_flash", None)
+    if flash:
+        (flash_slot.success if flash[0] else flash_slot.error)(flash[1])
+
+    # A range slider needs `value`, which must not be mixed with a widget state
+    # set by code: to widen the range, a new key redraws it from _eff_years_start.
+    s0, s1 = st.session_state["_eff_years_start"]
     c1, c2, c3 = st.columns([2, 1, 1])
-    y0, y1 = c1.select_slider("Years", options=list(range(this_year - 3, this_year + 9)),
-                              value=(this_year - 1, this_year + 3), key="eff_ov_years")
-    with_props = c2.toggle("Show proposals", value=False, key="eff_ov_props",
+    y0, y1 = c1.select_slider(
+        "Years", options=list(range(min(this_year - 3, s0), max(this_year + 8, s1) + 1)),
+        value=(s0, s1), key=f"eff_ov_years_{st.session_state.get('_eff_years_n', 0)}")
+    st.session_state["_eff_years"] = (y0, y1)
+    with_props = c2.toggle("Show proposals", key="eff_ov_props",
                            help="Open proposals as columns, at their full planned hours, "
                                 "and subtracted from the free hours. Granted proposals "
                                 "are always shown.")
@@ -59,45 +104,178 @@ def _allocation_overview(users, projects, proposals, plan, this_year) -> None:
                 "or turn off «Staff only».")
         return
     people = sorted(people, key=lambda u: (u.get("name") or u["email"]).lower())
-    years = list(range(y0, y1 + 1))
-    columns, table = E.allocation_grid(plan, people, projects, proposals, years,
-                                       include_proposals=with_props)
-    plabel = {p["id"]: _proj_label(p) for p in projects}
-    rlabel = {p["id"]: "📝 " + (p.get("acronym") or p.get("name") or str(p["id"]))
-              for p in proposals}
+    columns, table = E.allocation_grid(
+        plan, people, projects, proposals, list(range(y0, y1 + 1)),
+        include_proposals=with_props, opened=st.session_state.get("_eff_opened"))
+    labels = {("project", p["id"]): _proj_label(p) for p in projects}
+    labels |= {("proposal", p["id"]): "📝 " + (p.get("acronym") or p.get("name") or str(p["id"]))
+               for p in proposals}
+    req = effort_grid(columns, table, labels, hpm, ack=st.session_state.get("_eff_ack"),
+                      key="eff_grid")
+    st.caption("Click a cell to type the hours; Enter or the arrows move up and down. "
+               "Free h = capacity − hours shown that year: 🟩 50% or more free · 🟨 15–50% · "
+               f"🟧 under 15% · 🟥 over-booked. 1 PM = {hpm:.2f} h (hover a total to read it in PM).")
 
-    def _head(c):
-        y, kind, iid = c
-        if kind == "free":
-            return (str(y), "Free h")
-        return (str(y), (plabel if kind == "project" else rlabel).get(iid, f"#{iid}"))
+    if req and req.get("nonce") != (st.session_state.get("_eff_ack") or {}).get("nonce"):
+        try:
+            cells = E.parse_changes(req.get("changes") or [], {u["email"] for u in users},
+                                    set(labels))
+            ok, msg = D.save_cells(cells, by=st.session_state.get("user_email"))
+        except ValueError as exc:
+            ok, msg = False, str(exc)
+        st.session_state["_eff_ack"] = {"nonce": req["nonce"], "ok": ok}
+        st.session_state["_eff_flash"] = (ok, msg)
+        st.rerun()
 
-    df = pd.DataFrame([[r[c] for c in columns] for r in table],
-                      index=pd.Index([r["name"] for r in table]),
-                      columns=pd.MultiIndex.from_tuples([_head(c) for c in columns],
-                                                        names=["", "Person"]))
-    colours = pd.DataFrame("", index=df.index, columns=df.columns)
-    for i, r in enumerate(table):
-        for j, c in enumerate(columns):
-            if c[1] == "free":
-                colours.iat[i, j] = (f"background-color:{_FREE_BG[E.free_level(r[c], r['capacity'])]};"
-                                     "font-weight:600;border-left:2px solid #1F2A36")
-    styler = (df.style
-              .format(lambda v: "" if not v else f"{v:,.0f}".replace(",", "."))
-              .apply(lambda _: colours, axis=None)
-              .set_table_styles([
-                  {"selector": "", "props": "border-collapse:collapse;font-size:0.85rem"},
-                  {"selector": "th, td", "props": "border:1px solid #E1E4E8;padding:4px 8px"},
-                  {"selector": "thead tr:first-child th",
-                   "props": "text-align:center;background:#1A3E8B;color:white;font-size:0.95rem"},
-                  {"selector": "thead tr:nth-child(2) th",
-                   "props": "background:#F4F6F8;font-weight:600;white-space:nowrap"},
-                  {"selector": "td", "props": "text-align:right"},
-                  {"selector": "tbody th", "props": "text-align:left;white-space:nowrap"}]))
-    st.markdown(f"<div style='overflow-x:auto'>{styler.to_html()}</div>",
-                unsafe_allow_html=True)
-    st.caption("Hours per year. Free h = capacity − hours shown that year: "
-               "🟩 50% or more free · 🟨 15–50% · 🟧 under 15% · 🟥 over-booked.")
+
+@st.dialog("New proposal", width="large")
+def _new_proposal_dialog(this_year: int) -> None:
+    with st.form("eff_new_prop", border=False):
+        a, b = st.columns([2, 1])
+        name = a.text_input("Name *")
+        acronym = b.text_input("Acronym", help="Title of the column in the grid.")
+        a, b = st.columns(2)
+        programme = a.text_input("Call / programme")
+        role = b.selectbox("Role", _PROPOSAL_ROLES, index=None, placeholder="—")
+        a, b, c = st.columns(3)
+        status = a.selectbox("Status", E.OPEN)
+        prob = b.number_input("Success probability %", 0, 100, 30, step=5)
+        submission = c.date_input("Submission date", value=None, format="DD/MM/YYYY")
+        a, b, c = st.columns(3)
+        start = a.date_input("Expected start *", value=_dt.date(this_year + 1, 1, 1),
+                             format="DD/MM/YYYY")
+        months = b.number_input("Duration (months) *", 1, 120, 36)
+        budget = c.number_input("Budget €", min_value=0, value=None, step=1000)
+        notes = st.text_area("Notes", height=80)
+        if not st.form_submit_button("Create and add to the grid", type="primary"):
+            return
+    if not name.strip() or not start:
+        st.error("Name and expected start are required.")
+        return
+    data = {"name": name.strip(), "acronym": acronym.strip() or None,
+            "programme": programme.strip() or None, "role": role, "status": status,
+            "success_probability": int(prob), "expected_start": start.isoformat(),
+            "submission_date": submission.isoformat() if submission else None,
+            "duration_months": int(months), "budget_eur": budget, "notes": notes.strip() or None}
+    ok, msg, row = D.save_proposal(data)
+    if not ok:
+        st.error(msg)
+        return
+    years = E.years_between(*E.proposal_period(data))
+    _open_columns("proposal", row["id"], years[0], years[-1])
+    st.session_state["_eff_flash"] = (True, f"Proposal «{name.strip()}» created: type its hours below.")
+    st.rerun()
+
+
+@st.dialog("Change the period")
+def _period_dialog(kind: str, item: dict, plan: list[dict], this_year: int) -> None:
+    st.markdown(f"**{_item_label(kind, item)}**")
+    c1, c2 = st.columns(2)
+    if kind == "project":
+        s, e = E.project_period(item)
+        start = c1.date_input("Start", value=s or _dt.date(this_year, 1, 1), format="DD/MM/YYYY",
+                              min_value=_dt.date(2000, 1, 1), max_value=_dt.date(2100, 12, 31))
+        end = c2.date_input("End", value=e or _dt.date(this_year + 2, 12, 31), format="DD/MM/YYYY",
+                            min_value=_dt.date(2000, 1, 1), max_value=_dt.date(2100, 12, 31))
+        st.caption("These are the official dates of the project, used in the whole app "
+                   "(Projects, reports, new Gantt imports).")
+    else:
+        s, _ = E.proposal_period(item)
+        start = c1.date_input("Expected start", value=s or _dt.date(this_year + 1, 1, 1),
+                              format="DD/MM/YYYY", min_value=_dt.date(2000, 1, 1),
+                              max_value=_dt.date(2090, 12, 31))
+        months = c2.number_input("Duration (months)", 1, 120, int(item.get("duration_months") or 36))
+        end = E.add_months(start, int(months)) - _dt.timedelta(days=1) if start else None
+    if not start or not end or end < start:
+        st.error("The end must follow the start.")
+        return
+    outside = sorted({r["year"] for r in plan if r.get(f"{kind}_id") == item["id"]
+                      and float(r.get("hours") or 0) and not start.year <= r["year"] <= end.year})
+    if outside:
+        st.warning(f"Hours are planned outside this period ({', '.join(map(str, outside))}): "
+                   "they stay in the grid, move or clear them there.")
+    if st.button("💾 Save period", type="primary"):
+        if kind == "project":
+            ok, msg = D.save_project_period(item["id"], start, end)
+        else:
+            ok, msg, _ = D.save_proposal({"expected_start": start.isoformat(),
+                                          "duration_months": int(months)}, item["id"])
+        if not ok:
+            st.error(msg)
+            return
+        _open_columns(kind, item["id"], start.year, end.year)
+        st.session_state["_eff_flash"] = (True, "Period saved.")
+        st.rerun()
+
+
+def _allocation_add(users, projects, proposals, plan, hpm, this_year) -> None:
+    """Below the grid: pick a project or a proposal and the years to plan."""
+    st.markdown("##### ➕ Add a project or a proposal")
+    items = {("project", p["id"]): p for p in projects}
+    items |= {("proposal", p["id"]): p for p in proposals if p.get("status") not in E.DEAD}
+    if st.session_state.get("eff_pick") not in items:
+        st.session_state.pop("eff_pick", None)      # archived or closed meanwhile
+    c1, c2, c3, c4 = st.columns([4, 1, 1, 1.6], vertical_alignment="bottom")
+    pick = c1.selectbox("Project or proposal (📝)", list(items), key="eff_pick", index=None,
+                        format_func=lambda k: _item_label(k[0], items[k]),
+                        placeholder="Choose…") if items else None
+    period = []
+    if pick:
+        kind, item = pick[0], items[pick]
+        start, end = (E.project_period if kind == "project" else E.proposal_period)(item)
+        period = E.years_between(start, end)
+    first, last = (period[0], period[-1]) if period else (this_year, this_year + 2)
+    options = list(range(min(first, this_year - 5), max(last, this_year + 10) + 1))
+    sfx = f"{pick}_{first}_{last}"                  # new item or period → its own defaults
+    y0 = c2.selectbox("From", options, index=options.index(first), key=f"eff_from_{sfx}",
+                      disabled=not pick)
+    y1 = c3.selectbox("To", options, index=options.index(last), key=f"eff_to_{sfx}",
+                      disabled=not pick)
+    if c4.button("Add to the grid", type="primary", use_container_width=True,
+                 disabled=not pick or y1 < y0):
+        _open_columns(*pick, y0, y1)
+        st.rerun()
+    if y1 < y0:
+        st.error("«To» comes before «From».")
+
+    b1, b2, b3, _ = st.columns([1.3, 1.3, 1.5, 2.5])
+    if b1.button("📝 New proposal…", use_container_width=True):
+        _new_proposal_dialog(this_year)
+    if b2.button("📅 Change period…", use_container_width=True, disabled=not pick,
+                 help="Start and end of the chosen project or proposal."):
+        _period_dialog(kind, item, plan, this_year)
+    if b3.button("Hide empty columns", use_container_width=True,
+                 disabled=not st.session_state.get("_eff_opened"),
+                 help="Removes the added columns that have no saved hours."):
+        st.session_state.pop("_eff_opened", None)
+        st.rerun()
+    if pick:
+        st.caption((f"Period {start:%d/%m/%Y} → {end:%d/%m/%Y}. " if start and end
+                    else "No period set. ")
+                   + "An added column without saved hours is there until you leave the session.")
+
+    if pick:
+        with st.expander("➗ Spread a total over the period (pro-rata by days)"):
+            if not (start and end):
+                st.caption("Set the period first («📅 Change period…»).")
+                return
+            staff = [u for u in users if u.get("is_staff")] or users
+            names = {u["email"]: u.get("name") or u["email"] for u in staff}
+            with st.form(f"eff_spread_{pick}"):
+                f1, f2, f3 = st.columns([2, 1, 1])
+                who = f1.selectbox("Person", sorted(names, key=lambda e: names[e].lower()),
+                                   format_func=names.get)
+                amount = f2.number_input("Total", min_value=0.0, step=1.0)
+                unit = f3.radio("Unit", ["PM", "hours"], horizontal=True)
+                st.caption("Replaces the person's hours in the years of the period and saves "
+                           "at once.")
+                if st.form_submit_button("Spread and save"):
+                    per_year = E.spread(amount * hpm if unit == "PM" else amount, start, end)
+                    ok, msg = D.save_cells([(who, *pick, y, h) for y, h in per_year.items()],
+                                           by=st.session_state.get("user_email"))
+                    st.session_state["_eff_flash"] = (ok, msg)
+                    _open_columns(*pick, start.year, end.year)
+                    st.rerun()
 
 
 def show_effort():
@@ -207,108 +385,9 @@ def show_effort():
 
     # ── Allocations ──────────────────────────────────────────────────────────
     with t_alloc:
-        with st.expander("📊 Overview — load per person, year and project", expanded=True):
-            _allocation_overview(users, projects, proposals, plan, this_year)
-        kind = st.radio("Plan", ["Project", "Proposal"], horizontal=True)
-        if kind == "Project":
-            items, key, label = projects, "project_id", _proj_label
-        else:
-            items = [p for p in proposals if p.get("status") not in E.DEAD]
-            key, label = "proposal_id", _prop_label
-        if not items:
-            st.info("No project." if kind == "Project" else
-                    "No open proposal: add one in «📝 Proposals».")
-        else:
-            it = st.selectbox(kind, items, format_func=label, key=f"eff_item_{kind}")
-            start, end = (E.project_period(it) if kind == "Project" else E.proposal_period(it))
-            # Columns: the period plus one year before (or the next three years),
-            # widened to every year that already has hours — the save rewrites
-            # the whole plan of the item, so no stored year may stay hidden.
-            period = E.years_between(start, end) or list(range(this_year, this_year + 3))
-            stored = [r["year"] for r in plan if r.get(key) == it["id"] and r.get("year")]
-            yk = f"eff_years_{kind}_{it['id']}"
-            if yk not in st.session_state:
-                st.session_state[yk] = (min(period) - 1, max(period))
-            y0, y1 = st.session_state[yk]
-            y0, y1 = min([y0] + stored), max([y1] + stored)
-            years = list(range(y0, y1 + 1))
-            b1, b2, b3, _ = st.columns([1.2, 1.2, 1, 4])
-            if b1.button(f"➕ {y0 - 1}", key=f"{yk}_prev", help="Add the year before",
-                         use_container_width=True):
-                st.session_state[yk] = (y0 - 1, y1)
-                st.rerun()
-            if b2.button(f"➕ {y1 + 1}", key=f"{yk}_next", help="Add the year after",
-                         use_container_width=True):
-                st.session_state[yk] = (y0, y1 + 1)
-                st.rerun()
-            if b3.button("↺ Reset", key=f"{yk}_reset", use_container_width=True,
-                         help="Back to the period plus one year before (years with hours stay)."):
-                st.session_state.pop(yk, None)
-                st.rerun()
-            st.caption((f"Period {start:%d/%m/%Y} → {end:%d/%m/%Y}. " if start and end else
-                        "No period set: next three years. ")
-                       + f"1 PM = {hpm:.2f} h. Add the columns before typing: "
-                         "adding one clears the unsaved edits.")
-            mx = E.item_matrix(plan, key, it["id"], years)
-            # People: the staff («👥 Staff & capacity») plus whoever already has
-            # hours here; everybody when nobody is flagged as staff yet.
-            staff = [u for u in users if u.get("is_staff")]
-            pool = (staff + [u for u in users if u["email"] in mx and not u.get("is_staff")]
-                    if staff else users)
-            if not staff:
-                st.info("Nobody is flagged as staff yet: everybody is listed. Tick the staff "
-                        "in «👥 Staff & capacity».")
-            names = {u["email"]: u.get("name") or u["email"] for u in pool}
-            for e in mx:
-                names.setdefault(e, e)
-            by_name = {v: k for k, v in names.items()}
-            df = pd.DataFrame([{"Person": names.get(e, e), **{str(y): v.get(y, 0.0) for y in years}}
-                               for e, v in sorted(mx.items(), key=lambda kv: names.get(kv[0], kv[0]))]
-                              or [], columns=["Person"] + [str(y) for y in years])
-            ed = st.data_editor(
-                df, num_rows="dynamic", hide_index=True, use_container_width=True,
-                column_config={"Person": st.column_config.SelectboxColumn(
-                    options=sorted(names.values()), required=True),
-                    **{str(y): st.column_config.NumberColumn(f"{y} (h)", min_value=0, step=10)
-                       for y in years}},
-                key=f"eff_ed_{kind}_{it['id']}_{y0}_{y1}")
-            tot_h = float(ed[[str(y) for y in years]].fillna(0).to_numpy().sum()) if len(ed) else 0.0
-            st.caption(f"Total: **{tot_h:,.0f} h** = **{E.pm(tot_h, hpm):.1f} PM**")
-            dup = ed["Person"].dropna().duplicated().any() if len(ed) else False
-            if dup:
-                st.error("A person appears twice: merge the rows.")
-            if st.button("💾 Save plan", type="primary", disabled=bool(dup)):
-                matrix = {}
-                for _, r in ed.iterrows():
-                    em = by_name.get(r.get("Person"))
-                    if em:
-                        matrix[em] = {y: r.get(str(y)) for y in years}
-                rows = E.matrix_to_rows(matrix, key, it["id"], by=st.session_state.get("user_email"))
-                ok, msg = D.save_item_plan(key, it["id"], rows)
-                (st.success if ok else st.error)(msg)
-                if ok:
-                    st.rerun()
-            with st.expander("➗ Spread a total over the period (pro-rata by days)"):
-                if not (start and end):
-                    st.caption("Needs the start and end of the period.")
-                else:
-                    with st.form(f"eff_spread_{kind}_{it['id']}"):
-                        f1, f2, f3 = st.columns([2, 1, 1])
-                        who = f1.selectbox("Person", sorted(names.values()))
-                        unit = f3.radio("Unit", ["PM", "hours"], horizontal=True)
-                        amount = f2.number_input("Total", min_value=0.0, step=1.0)
-                        if st.form_submit_button("Spread and save"):
-                            hours = amount * hpm if unit == "PM" else amount
-                            per_year = E.spread(hours, start, end)
-                            em = by_name[who]
-                            matrix = {e: {y: h for y, h in v.items()} for e, v in
-                                      E.item_matrix(plan, key, it["id"], years).items()}
-                            matrix[em] = per_year
-                            ok, msg = D.save_item_plan(key, it["id"], E.matrix_to_rows(
-                                matrix, key, it["id"], by=st.session_state.get("user_email")))
-                            (st.success if ok else st.error)(msg)
-                            if ok:
-                                st.rerun()
+        _allocation_grid(users, projects, proposals, plan, hpm, this_year)
+        st.divider()
+        _allocation_add(users, projects, proposals, plan, hpm, this_year)
 
     # ── Proposals ────────────────────────────────────────────────────────────
     with t_prop:
@@ -332,7 +411,7 @@ def show_effort():
             column_config={
                 "name": st.column_config.TextColumn("Name", required=True),
                 "acronym": "Acronym", "programme": "Call / programme", "role": st.column_config.
-                SelectboxColumn("Role", options=["Coordinator", "Partner", "Third party"]),
+                SelectboxColumn("Role", options=_PROPOSAL_ROLES),
                 "status": st.column_config.SelectboxColumn("Status", options=E.PROPOSAL_STATUSES,
                                                            default="In preparation"),
                 "success_probability": st.column_config.NumberColumn(

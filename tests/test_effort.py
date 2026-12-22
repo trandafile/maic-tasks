@@ -2,10 +2,15 @@
 
 from datetime import date
 
+import pytest
+
 from utils.effort import (
     actual_hours_by_year,
-    item_matrix,
-    matrix_to_rows,
+    allocation_grid,
+    cell_operations,
+    column_id,
+    free_level,
+    parse_changes,
     pm,
     proposal_period,
     spread,
@@ -58,14 +63,44 @@ def test_summary_committed_planned_weighted():
     assert ("b@unical.it", 2030) not in out   # outside the window
 
 
-def test_matrix_roundtrip_drops_zero_and_nan():
-    rows = [{"user_email": "a@unical.it", "project_id": 7, "year": 2027, "hours": 10}]
-    m = item_matrix(rows, "project_id", 7, [2027])
-    assert m == {"a@unical.it": {2027: 10.0}}
-    m["b@unical.it"] = {2027: float("nan"), 2028: 0, 2029: 12.25}
-    back = matrix_to_rows(m, "project_id", 7, by="x@unical.it")
-    assert {(r["user_email"], r["year"], r["hours"]) for r in back} == {
-        ("a@unical.it", 2027, 10.0), ("b@unical.it", 2029, 12.2)}
+def test_cell_operations_touch_only_the_given_cells():
+    rows = [
+        {"id": 1, "user_email": "a@unical.it", "project_id": 7, "proposal_id": None, "year": 2027, "hours": 10},
+        {"id": 2, "user_email": "a@unical.it", "project_id": 7, "proposal_id": None, "year": 2028, "hours": 20},
+        {"id": 3, "user_email": "a@unical.it", "project_id": None, "proposal_id": 7, "year": 2027, "hours": 30},
+    ]
+    delete, update, insert = cell_operations(rows, [
+        ("a@unical.it", "project", 7, 2027, 0),        # removed
+        ("a@unical.it", "proposal", 7, 2027, 35.5),    # same id, other kind
+        ("a@unical.it", "project", 7, 2029, 40),       # new
+        ("a@unical.it", "project", 7, 2028, 20),       # unchanged
+        ("b@unical.it", "project", 7, 2027, 0),        # nothing to remove
+    ])
+    assert delete == [1] and update == [(3, 35.5)]
+    assert insert == [{"user_email": "a@unical.it", "project_id": 7, "proposal_id": None,
+                       "year": 2029, "hours": 40}]
+
+
+def test_parse_changes_roundtrip_and_refusals():
+    emails, items = {"a@unical.it"}, {("project", 7)}
+    ok = {"email": "a@unical.it", "column": column_id((2027, "project", 7)), "hours": 12.25}
+    assert parse_changes([ok], emails, items) == [("a@unical.it", "project", 7, 2027, 12.2)]
+    for bad in ({"hours": -1}, {"hours": float("nan")}, {"hours": 9000}, {"hours": None},
+                {"email": "x@unical.it"}, {"column": "2027:project:8"}, {"column": "2027:free:"}):
+        with pytest.raises(ValueError):
+            parse_changes([{**ok, **bad}], emails, items)
+
+
+def test_opened_items_get_a_column_without_hours():
+    projects, years = [{"id": 10}], [2026, 2027, 2028]
+    opened = {("project", 10): (2027, 2030), ("proposal", 1): (2026, 2026),
+              ("proposal", 2): (2026, 2026)}
+    cols, table = allocation_grid([], USERS, projects, PROPOSALS, years, opened=opened)
+    assert [c for c in cols if c[1] != "free"] == [(2027, "project", 10), (2028, "project", 10)]
+    assert table[0][(2027, "project", 10)] == 0 and table[0][(2027, "free", None)] == 1000
+    cols, _ = allocation_grid([], USERS, projects, PROPOSALS, years, include_proposals=True,
+                              opened=opened)
+    assert (2026, "proposal", 1) in cols and (2026, "proposal", 2) not in cols   # rejected
 
 
 def test_pm_and_actuals():
@@ -77,7 +112,6 @@ def test_pm_and_actuals():
 
 
 def test_allocation_grid_groups_projects_by_year_and_free_hours():
-    from utils.effort import allocation_grid, free_level
     projects = [
         {"id": 10, "start_date": "2026-01-01", "end_date": "2026-12-31"},
         {"id": 11, "start_date": "2027-01-01", "end_date": "2028-12-31"},

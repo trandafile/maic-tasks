@@ -112,8 +112,13 @@ moved task keeps its old code in `code_history`. A database trigger fills
   overview of committed (projects, granted proposals) and planned (open
   proposals, raw or weighted) load against each person's capacity, in hours
   and person-months; a granted proposal hands its plan to the project;
-  planned vs hours reported in the time sheets. Logic in `utils/effort.py`,
-  data in `utils/effort_db.py`.
+  planned vs hours reported in the time sheets. *Allocations* is one editable
+  grid, people × (year → items with hours) with the free hours of each year
+  (component `utils/effort_grid.py` + `utils/components/effort_grid/`, no
+  build step); a save writes only the edited cells. Below it, a project or a
+  proposal is added for the chosen years, a proposal is created and the
+  period (official project dates, or proposal start + months) is changed.
+  Logic in `utils/effort.py`, data in `utils/effort_db.py`.
 
 ## 7. Rules that must hold (see docs/lessons_learned.md)
 

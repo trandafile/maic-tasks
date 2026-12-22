@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from core.supabase_client import supabase
+from utils.effort import cell_operations
 
 _PROPOSAL_FIELDS = {
     "name", "acronym", "programme", "role", "status", "success_probability",
@@ -58,20 +59,35 @@ def save_proposal(payload: dict, proposal_id: int | None = None) -> tuple[bool, 
     return True, "Saved.", res.data[0]
 
 
-def save_item_plan(key: str, item_id: int, rows: list[dict]) -> tuple[bool, str]:
-    """Replace the whole plan of ONE project (key='project_id') or proposal
-    (key='proposal_id') with ``rows``."""
-    if key not in ("project_id", "proposal_id"):
-        raise ValueError(key)
+def save_cells(cells: list[tuple], by: str | None = None) -> tuple[bool, str]:
+    """Write [(email, 'project'|'proposal', item_id, year, hours)], leaving
+    every other allocation as it is. Zero hours remove the allocation."""
+    delete, update, insert = cell_operations(get_plan(), cells)
     try:
-        supabase.table("effort_plan").delete().eq(key, item_id).execute()
-        if rows:
-            res = supabase.table("effort_plan").insert(rows).execute()
-            if len(res.data or []) != len(rows):
-                return False, "Only part of the plan was written: save again."
+        for row_id, hours in update:
+            res = supabase.table("effort_plan").update(
+                {"hours": hours, "updated_by_email": by}).eq("id", row_id).execute()
+            if not res.data:
+                return False, "An allocation was changed elsewhere: reload the page."
+        if insert:
+            supabase.table("effort_plan").insert(
+                [{**r, "updated_by_email": by} for r in insert]).execute()
+        if delete:
+            supabase.table("effort_plan").delete().in_("id", delete).execute()
+    except Exception as exc:
+        return False, f"Not everything was saved: {exc}"
+    return True, f"{len(delete) + len(update) + len(insert)} allocation(s) saved."
+
+
+def save_project_period(project_id: int, start, end) -> tuple[bool, str]:
+    """Start and end dates of a project (the ones of Admin Panel → Projects)."""
+    try:
+        res = supabase.table("projects").update(
+            {"start_date": start.isoformat(), "end_date": end.isoformat()}
+        ).eq("id", project_id).execute()
     except Exception as exc:
         return False, str(exc)
-    return True, f"{len(rows)} allocation(s) saved."
+    return (True, "Period saved.") if res.data else (False, "No row was written.")
 
 
 def move_proposal_plan_to_project(proposal_id: int, project_id: int) -> tuple[bool, str]:
